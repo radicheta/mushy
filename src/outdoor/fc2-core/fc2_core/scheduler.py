@@ -14,6 +14,15 @@ class BurstScheduler:
         self.last_burst_start: Optional[float] = None
         self._open_until = float("-inf")
 
+    @property
+    def open_until(self) -> float:
+        """End of the running burst; -inf when none has run."""
+        return self._open_until
+
+    def cancel_burst(self) -> None:
+        """End the running burst now; the next one stays one gap after its start."""
+        self._open_until = float("-inf")
+
     def tick(self, now_mono: float, bursts_per_hour: float, pulse_sec: float) -> bool:
         if bursts_per_hour <= 0:
             self._open_until = float("-inf")

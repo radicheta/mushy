@@ -5,6 +5,7 @@ valve). The valve is closed at start, at shutdown and on any exception path.
 """
 import dataclasses
 from datetime import datetime
+import json
 import math
 import os
 import socket
@@ -13,17 +14,18 @@ import time
 from zoneinfo import ZoneInfo
 
 from fc2_core import weather
-from fc2_core.params import (DEFAULT_OVERLAY_PATH, params_from_mapping, STARTUP_ONLY,
-                             validate, write_overlay)
+from fc2_core.manual import ManualRuns, PressDetector
+from fc2_core.params import (DEFAULT_OVERLAY_PATH, GUARD_MARGIN_SEC, params_from_mapping,
+                             STARTUP_ONLY, validate, write_overlay)
 from fc2_core.rule import decide, MODE_CODES, RuleParams
 from fc2_core.scheduler import BurstScheduler, duty_pct
-from fc2_core.valve import GpioValve, GuardedValve, SimValve
+from fc2_core.valve import GpioButton, GpioValve, GuardedValve, SimValve
 from rcl_interfaces.msg import SetParametersResult
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import Bool, Float32, Int32
+from std_msgs.msg import Bool, Float32, Int32, String
 
 # Typed defaults: ROS infers each parameter's type from these and rejects
 # values of another type (floats are written as floats on purpose).
@@ -36,6 +38,7 @@ DEFAULTS = {
     'valve_gpio_pin': -1,
     'valve_active_low': False,
     'actuator_simulation_mode': True,
+    'button_gpio_pin': -1,
 }
 PERSISTED = tuple(k for k in DEFAULTS if k not in STARTUP_ONLY)
 WEATHER_FIELDS = (('temperature', 'temperature_c'), ('humidity', 'humidity_pct'),
@@ -79,10 +82,14 @@ def _node_param_error(v: dict):
 
 
 class Fc2Controller(Node):
-    """Weather rule -> burst scheduler -> guarded valve, once a second."""
+    """Weather rule -> burst scheduler -> guarded valve, once a second.
 
-    def __init__(self, *, fetch_fn=weather.fetch, valve=None, overlay_path=None,
-                 clock_synced_fn=None, now_mono=time.monotonic, **node_kwargs):
+    A manual button, when wired, adds open time on top of the schedule.
+    """
+
+    def __init__(self, *, fetch_fn=weather.fetch, valve=None, button=None,
+                 overlay_path=None, clock_synced_fn=None, now_mono=time.monotonic,
+                 **node_kwargs):
         """Declare typed params, build the valve (closed) and start timers."""
         super().__init__('fc2_controller', **node_kwargs)
         for name, default in DEFAULTS.items():
@@ -114,6 +121,14 @@ class Fc2Controller(Node):
         self._trips_seen = self.valve.trip_count
         self.last_decision = None
         self._scheduler = BurstScheduler(self._now())
+        self._open_since = None  # when the valve last opened
+        self._guard_cut = False  # the guard closed the valve; it stays shut until want drops
+
+        if button is None and self._values['button_gpio_pin'] != -1:
+            button = GpioButton(self._values['button_gpio_pin'])
+        self.button = button
+        self._detector = PressDetector()
+        self._manual = ManualRuns()
 
         self._reading = None
         self._lock = threading.Lock()
@@ -127,6 +142,7 @@ class Fc2Controller(Node):
         self._duty_pub = self.create_publisher(Float32, 'fc2/duty_pct_1h', 10)
         self._rate_pub = self.create_publisher(Float32, 'fc2/bursts_per_hour', 10)
         self._mode_pub = self.create_publisher(Int32, 'fc2/mode', 10)
+        self._manual_pub = self.create_publisher(String, 'fc2/manual_run', 10)
         self._weather_pubs = {
             t: self.create_publisher(Float32, f'fc2/weather/{t}', 10)
             for t, _ in WEATHER_FIELDS + (('age_sec', None),)}
@@ -134,6 +150,8 @@ class Fc2Controller(Node):
         self.add_on_set_parameters_callback(self._on_set_parameters)
         self.create_timer(1.0, self.control_tick)
         self.create_timer(60.0, self.publish_telemetry)
+        if self.button is not None:
+            self.create_timer(0.02, self.button_tick)
         threading.Thread(target=self._weather_loop, name='fc2-weather',
                          daemon=True).start()
         self.get_logger().info(
@@ -151,26 +169,86 @@ class Fc2Controller(Node):
             p = self._rule
             d = decide(reading, now, local, p)
             self.last_decision = d
-            want = self._scheduler.tick(now, d.bursts_per_hour, p.pulse_sec)
-            # A trip closes the valve but leaves self._open alone: the valve
-            # stays closed until the scheduler itself stops wanting it open,
-            # instead of reopening next tick with a fresh max-on window.
-            trips = self.valve.trip_count
-            if trips != self._trips_seen:
-                self._trips_seen = trips
-                self._valve_pub.publish(Bool(data=False))
-                self.get_logger().warning(
-                    f'max-on guard tripped: valve forced closed after '
-                    f'{self.valve.max_open_sec:g}s')
-            if want != self._open:
-                self.valve.set_open(want)
-                self._open = want
-                self._valve_pub.publish(Bool(data=want))
+            self._scheduler.tick(now, d.bursts_per_hour, p.pulse_sec)
+            self._drive(now)
         except BaseException:
             self.valve.set_open(False)
             self._open = False
             raise
         sd_notify(b'WATCHDOG=1')
+
+    def button_tick(self) -> None:
+        """Sample the button; closes the valve on any exception."""
+        try:
+            ev = self._detector.sample(self._now(), self.button.pressed())
+            if ev:
+                self.on_press(ev)
+        except BaseException:
+            self.valve.set_open(False)
+            self._open = False
+            raise
+
+    def on_press(self, ev: str) -> None:
+        """'short' adds manual_pulse_sec (capped under the guard); 'long' closes now."""
+        now = self._now()
+        if ev == 'long':
+            self._end_run(now, 'long_press')
+            self._scheduler.cancel_burst()
+        elif self._guard_cut:
+            self.get_logger().info('button press ignored: max-on guard holds the valve shut')
+            return
+        else:
+            p = self._rule
+            start = self._open_since if self._open else now
+            d = self.last_decision
+            last = self._scheduler.last_burst_start
+            started = not self._manual.active
+            self._manual.press(
+                now, pulse_sec=p.manual_pulse_sec,
+                cap_until=start + p.max_open_sec - GUARD_MARGIN_SEC,
+                base_until=self._scheduler.open_until,
+                context={'mode': d.mode if d else None,
+                         'bursts_per_hour': d.bursts_per_hour if d else None,
+                         'since_last_burst_sec': None if last is None else now - last})
+            if started:
+                self._mode_pub.publish(Int32(data=MODE_CODES['manual']))
+        self._drive(now)
+
+    def _drive(self, now: float) -> None:
+        """Open the valve while the schedule or the button wants it, else close it."""
+        # A trip closes the valve but leaves self._open alone: the valve
+        # stays closed until nothing wants it open any more, instead of
+        # reopening next tick with a fresh max-on window.
+        trips = self.valve.trip_count
+        if trips != self._trips_seen:
+            self._trips_seen = trips
+            self._guard_cut = True
+            self._valve_pub.publish(Bool(data=False))
+            self.get_logger().warning(
+                f'max-on guard tripped: valve forced closed after '
+                f'{self.valve.max_open_sec:g}s')
+            self._end_run(now, 'guard')
+        if self._manual.active and not self._manual.wants(now):
+            self._end_run(now, 'timer')
+        want = now < self._scheduler.open_until or self._manual.wants(now)
+        if want != self._open:
+            self.valve.set_open(want)
+            self._open = want
+            self._open_since = now if want else None
+            if not want:
+                self._guard_cut = False
+            self._valve_pub.publish(Bool(data=want))
+
+    def _end_run(self, now: float, ended_by: str) -> None:
+        """Publish and log the finished manual run, if one was running."""
+        rec = self._manual.finish(now, ended_by)
+        if rec is None:
+            return
+        text = json.dumps(rec)
+        self._manual_pub.publish(String(data=text))
+        self.get_logger().info(f'manual run: {text}')
+        if self.last_decision is not None:
+            self._mode_pub.publish(Int32(data=MODE_CODES[self.last_decision.mode]))
 
     def publish_telemetry(self) -> None:
         """Publish duty, rate, mode and (once a reading exists) the weather."""
@@ -179,7 +257,8 @@ class Fc2Controller(Node):
         d = self.last_decision
         if d is not None:
             self._rate_pub.publish(Float32(data=float(d.bursts_per_hour)))
-            self._mode_pub.publish(Int32(data=MODE_CODES[d.mode]))
+            mode = 'manual' if self._manual.active else d.mode
+            self._mode_pub.publish(Int32(data=MODE_CODES[mode]))
         with self._lock:
             r = self._reading
         if r is not None:

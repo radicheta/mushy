@@ -29,6 +29,7 @@ class RuleParams:
     night_enabled: bool = False
     night_start: str = '20:00'
     night_end: str = '06:00'
+    manual_pulse_sec: float = 20.0  # valve-open time added per button press
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,7 @@ class Decision:
     bursts_per_hour: float
 
 
-MODE_CODES = {'weather': 0, 'raining': 1, 'fallback': 2, 'night': 3}
+MODE_CODES = {'weather': 0, 'raining': 1, 'fallback': 2, 'night': 3, 'manual': 4}
 
 
 def ramp_rate(temp_c: float, p: RuleParams) -> float:

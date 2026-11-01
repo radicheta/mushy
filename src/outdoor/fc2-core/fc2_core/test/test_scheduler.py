@@ -50,3 +50,19 @@ def test_duty_pct_window_and_open_interval():
     assert duty_pct([(0.0, 60.0)], 3600.0) == pytest.approx(60 / 36)
     assert duty_pct([(0.0, 60.0)], 3660.0) == 0.0
     assert duty_pct([(3570.0, None)], 3600.0) == pytest.approx(30 / 36)
+
+
+def test_open_until_reports_the_running_burst_end():
+    s = BurstScheduler(0.0)
+    assert s.open_until == float('-inf')
+    s.tick(3600.0, 1.0, 60.0)
+    assert s.open_until == 3660.0
+
+
+def test_cancel_burst_closes_now_and_keeps_the_next_burst_on_time():
+    s = BurstScheduler(0.0)
+    assert s.tick(3600.0, 1.0, 60.0)
+    s.cancel_burst()
+    assert not s.tick(3601.0, 1.0, 60.0)
+    assert not s.tick(7199.0, 1.0, 60.0)
+    assert s.tick(7200.0, 1.0, 60.0)

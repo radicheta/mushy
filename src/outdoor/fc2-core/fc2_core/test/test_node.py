@@ -252,3 +252,145 @@ def test_guard_trip_holds_valve_closed_until_scheduler_lets_go(burst_node):
     assert not n.valve.inner.is_open
     assert n._valve_pub.sent[-2:] == [True, False]
     assert len([w for w in log.warnings if 'max-on' in w]) == 2
+
+
+class FakeButton:
+    def __init__(self):
+        self.down = False
+
+    def pressed(self):
+        return self.down
+
+
+@pytest.fixture
+def button_node(node_factory, tmp_path):
+    """burst_node plus a fake button and recorders on the manual-run and mode topics."""
+    t = [1000.0]
+    timers = []
+
+    def timer_factory(sec, fn):
+        timers.append(ManualTimer(sec, fn))
+        return timers[-1]
+    v = GuardedValve(SimValve(), 120.0, timer_factory=timer_factory,
+                     clock=lambda: t[0])
+    b = FakeButton()
+    n = node_factory(overlay=tmp_path / 'o.yaml', fetch_fn=_no_reading, valve=v,
+                     now_mono=lambda: t[0], button=b)
+    n._valve_pub, n._manual_pub, n._mode_pub = Recorder(), Recorder(), Recorder()
+    n.get_logger = lambda: FakeLogger()
+    n.control_tick()
+    return n, t, timers, b
+
+
+def _runs(n):
+    import json
+    return [json.loads(s) for s in n._manual_pub.sent]
+
+
+def _tick_until(n, t, end):
+    while t[0] < end:
+        t[0] += 1.0
+        n.control_tick()
+
+
+def test_no_button_without_a_pin(node_factory, tmp_path):
+    n = node_factory(overlay=tmp_path / 'o.yaml')
+    assert n.button is None
+
+
+def test_short_press_opens_now_for_manual_pulse_sec(button_node):
+    n, t, _, b = button_node
+    b.down = True
+    n.button_tick()
+    t[0] += 0.2
+    b.down = False
+    n.button_tick()
+    assert n.valve.inner.is_open and n._valve_pub.sent == [True]
+    assert n._mode_pub.sent == [4]
+    _tick_until(n, t, 1019.0)
+    assert n.valve.inner.is_open
+    _tick_until(n, t, 1021.0)
+    assert not n.valve.inner.is_open
+    [run] = _runs(n)
+    assert run['presses'] == 1 and run['ended_by'] == 'timer'
+    assert 20.0 <= run['duration_sec'] <= 21.0
+    assert run['mode'] == 'fallback' and run['bursts_per_hour'] == 1.0
+    assert run['joined_scheduled_burst'] is False
+    assert run['since_last_burst_sec'] is None
+    assert n._mode_pub.sent[-1] == 2  # back to the rule's mode (fallback)
+
+
+def test_two_presses_give_forty_seconds(button_node):
+    n, t, _, _ = button_node
+    n.on_press('short')
+    n.on_press('short')
+    _tick_until(n, t, 1039.0)
+    assert n.valve.inner.is_open
+    _tick_until(n, t, 1041.0)
+    assert not n.valve.inner.is_open
+    assert _runs(n)[0]['presses'] == 2
+
+
+def test_presses_cap_below_the_guard(button_node):
+    n, t, timers, _ = button_node
+    for _ in range(7):
+        n.on_press('short')
+    _tick_until(n, t, 1117.0)
+    assert n.valve.inner.is_open
+    _tick_until(n, t, 1119.0)
+    assert not n.valve.inner.is_open and not n.valve.tripped
+    assert _runs(n)[0]['presses'] == 7
+
+
+def test_long_press_stops_a_scheduled_burst_and_keeps_the_schedule(button_node):
+    n, t, _, _ = button_node
+    t[0] = 4601.0
+    n.control_tick()
+    assert n.valve.inner.is_open
+    n.on_press('long')
+    assert not n.valve.inner.is_open
+    assert _runs(n) == []  # nothing manual was running
+    _tick_until(n, t, 8200.0)
+    assert not n.valve.inner.is_open
+    _tick_until(n, t, 8202.0)
+    assert n.valve.inner.is_open
+
+
+def test_press_during_a_burst_extends_it_and_long_press_ends_the_run(button_node):
+    n, t, _, _ = button_node
+    t[0] = 4601.0
+    n.control_tick()
+    t[0] += 10.0
+    n.on_press('short')
+    _tick_until(n, t, 4601.0 + 79.0)
+    assert n.valve.inner.is_open
+    n.on_press('long')
+    assert not n.valve.inner.is_open
+    [run] = _runs(n)
+    assert run['ended_by'] == 'long_press' and run['joined_scheduled_burst'] is True
+    assert run['since_last_burst_sec'] == 10.0
+
+
+def test_guard_trip_ends_the_run_and_presses_are_ignored_until_closed(button_node):
+    n, t, timers, _ = button_node
+    n.on_press('short')
+    timers[-1].fire()
+    t[0] += 1.0
+    n.control_tick()
+    assert not n.valve.inner.is_open
+    assert _runs(n)[0]['ended_by'] == 'guard'
+    n.on_press('short')  # the scheduler is not open; the cut is over, so this opens
+    assert n.valve.inner.is_open
+
+
+def test_press_is_ignored_while_the_guard_holds_a_burst_shut(button_node):
+    n, t, timers, _ = button_node
+    t[0] = 4601.0
+    n.control_tick()
+    timers[-1].fire()
+    t[0] += 1.0
+    n.control_tick()
+    n.on_press('short')
+    assert not n.valve.inner.is_open and len(timers) == 1
+    _tick_until(n, t, 4700.0)
+    assert _runs(n) == []

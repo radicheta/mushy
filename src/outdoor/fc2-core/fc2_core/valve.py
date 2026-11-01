@@ -46,6 +46,20 @@ class GpioValve:
             self._gpio.cleanup(self._pin)
 
 
+class GpioButton:
+    """Momentary button between the pin and ground; pulled up, so low = pressed."""
+
+    def __init__(self, pin: int):
+        import RPi.GPIO as GPIO  # lazy: only exists on the Pi
+        self._gpio = GPIO
+        self._pin = pin
+        GPIO.setmode(GPIO.BCM)
+        GPIO.setup(pin, GPIO.IN, pull_up_down=GPIO.PUD_UP)
+
+    def pressed(self) -> bool:
+        return self._gpio.input(self._pin) == self._gpio.LOW
+
+
 class GuardedValve:
     """Wraps a valve with a hard max-on timer that runs in its own thread, so a
     hung control loop still closes the valve."""

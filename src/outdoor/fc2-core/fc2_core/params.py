@@ -11,7 +11,8 @@ from fc2_core.rule import RuleParams
 
 RULE_PARAM_NAMES = tuple(f.name for f in dataclasses.fields(RuleParams))
 # Never changed live.
-STARTUP_ONLY = ('valve_gpio_pin', 'valve_active_low', 'actuator_simulation_mode')
+STARTUP_ONLY = ('valve_gpio_pin', 'valve_active_low', 'actuator_simulation_mode',
+                'button_gpio_pin')
 
 _HHMM = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
 _RATES = ('cool_bursts_per_hour', 'hot_bursts_per_hour',
@@ -43,6 +44,10 @@ def validate(p: RuleParams) -> Optional[str]:
         return f'max_open_sec must not exceed {MAX_OPEN_CEILING_SEC:g}'
     if max(getattr(p, n) for n in _RATES) * p.pulse_sec > MAX_OPEN_SEC_PER_HOUR:
         return 'valve would be open more than 50% of the hour'
+    if p.manual_pulse_sec <= 0:
+        return 'manual_pulse_sec must be positive'
+    if p.manual_pulse_sec > p.max_open_sec - GUARD_MARGIN_SEC:
+        return f'manual_pulse_sec must be at most max_open_sec - {GUARD_MARGIN_SEC:g}'
     if p.weather_stale_sec <= 0:
         return 'weather_stale_sec must be positive'
     for name in ('night_start', 'night_end'):

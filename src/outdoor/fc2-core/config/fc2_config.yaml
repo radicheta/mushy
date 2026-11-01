@@ -7,7 +7,7 @@
 #
 # The overlay holds a snapshot of EVERY persisted value, not just the one you
 # set. After any live set, edits to this base file are overridden for every
-# setting except the startup-only valve ones at the bottom. To make a base
+# setting except the startup-only hardware ones at the bottom. To make a base
 # edit take effect, `ros2 param set` the value live, or delete
 # /var/lib/fc2-core/runtime_overrides.yaml and restart.
 /**:
@@ -22,6 +22,7 @@
     hot_temp_c: 28.0                # PLACEHOLDER, tune on site
     max_open_sec: 120.0             # PLACEHOLDER: hard max-on guard per burst (>= pulse_sec + 2)
     weather_stale_sec: 2700.0       # PLACEHOLDER: older reading -> fallback
+    manual_pulse_sec: 20.0          # open time added per button press (<= max_open_sec - 2)
 
     # Night (pending the farmer): off by default; only applies with a synced clock
     night_enabled: false
@@ -34,7 +35,8 @@
     longitude: -55.0982273
     timezone: America/Montevideo    # for the night window only
 
-    # Valve hardware (startup-only: never changed live, never persisted)
+    # Valve and button hardware (startup-only: never changed live, never persisted)
     valve_gpio_pin: -1              # -1 = unset; must be wired before simulation is turned off
     valve_active_low: false
     actuator_simulation_mode: true  # true until the valve is wired
+    button_gpio_pin: -1             # manual button (to ground, pulled up); -1 = no button

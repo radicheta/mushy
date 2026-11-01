@@ -17,8 +17,11 @@ def test_defaults_valid():
 def test_names_and_startup_only():
     assert 'pulse_sec' in RULE_PARAM_NAMES
     assert 'valve_gpio_pin' not in RULE_PARAM_NAMES
+    assert 'manual_pulse_sec' in RULE_PARAM_NAMES
+    assert RuleParams().manual_pulse_sec == 20.0
     assert set(STARTUP_ONLY) == {
-        'valve_gpio_pin', 'valve_active_low', 'actuator_simulation_mode'}
+        'valve_gpio_pin', 'valve_active_low', 'actuator_simulation_mode',
+        'button_gpio_pin'}
 
 
 @pytest.mark.parametrize('change', [
@@ -29,6 +32,8 @@ def test_names_and_startup_only():
     {'night_start': '25:00'}, {'night_end': '06:60'}, {'night_end': 'abc'},
     {'max_open_sec': 60.0}, {'max_open_sec': 61.9},  # pulse 60: guard must clear a 1 s tick
     {'fallback_bursts_per_hour': 0.0},  # a dead feed must still water
+    {'manual_pulse_sec': 0.0},
+    {'manual_pulse_sec': 118.1},  # max_open 120: one press must not trip the guard
 ])
 def test_rejects(change):
     assert validate(dataclasses.replace(RuleParams(), **change)) is not None
@@ -37,6 +42,7 @@ def test_rejects(change):
 @pytest.mark.parametrize('change', [
     {'max_open_sec': 62.0}, {'fallback_bursts_per_hour': 0.1},
     {'cool_bursts_per_hour': 0.0},
+    {'manual_pulse_sec': 118.0},
 ])
 def test_accepts_edges(change):
     assert validate(dataclasses.replace(RuleParams(), **change)) is None

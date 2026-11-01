@@ -6,7 +6,7 @@ import types
 import pytest
 
 from fc2_core import valve as valve_mod
-from fc2_core.valve import (GpioValve, GuardedValve, SimValve,
+from fc2_core.valve import (GpioButton, GpioValve, GuardedValve, SimValve,
                             resolve_valve_config, valve_off_main)
 
 
@@ -25,12 +25,14 @@ class FakeTimer:
 
 
 def install_fake_rpi_gpio(monkeypatch):
-    calls = {'setup': [], 'output': [], 'cleanup': []}
+    calls = {'setup': [], 'output': [], 'cleanup': [], 'level': {}}
     gpio = types.SimpleNamespace(
-        BCM='BCM', OUT='OUT', HIGH='HIGH', LOW='LOW',
+        BCM='BCM', OUT='OUT', IN='IN', PUD_UP='PUD_UP', HIGH='HIGH', LOW='LOW',
         setmode=lambda m: calls.setdefault('mode', m),
-        setup=lambda pin, d, initial=None: calls['setup'].append((pin, d, initial)),
+        setup=lambda pin, d, initial=None, pull_up_down=None: calls['setup'].append(
+            (pin, d, pull_up_down if d == 'IN' else initial)),
         output=lambda pin, lvl: calls['output'].append((pin, lvl)),
+        input=lambda pin: calls['level'].get(pin, 'HIGH'),
         cleanup=lambda pin: calls['cleanup'].append(pin),
         setwarnings=lambda f: None)
     pkg = types.ModuleType('RPi')
@@ -128,6 +130,15 @@ def test_gpio_valve_starts_off_respecting_polarity(monkeypatch):
     assert calls['output'][-1] == (17, 'HIGH')
     v.close()
     assert calls['output'][-1] == (17, 'LOW') and calls['cleanup'] == [17]
+
+
+def test_gpio_button_pulls_up_and_reads_low_as_pressed(monkeypatch):
+    calls = install_fake_rpi_gpio(monkeypatch)
+    b = GpioButton(27)
+    assert calls['setup'][-1] == (27, 'IN', 'PUD_UP')
+    assert not b.pressed()
+    calls['level'][27] = 'LOW'
+    assert b.pressed()
 
 
 def test_valve_off_main_drives_off(monkeypatch, tmp_path):
