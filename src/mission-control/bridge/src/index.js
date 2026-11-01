@@ -17,7 +17,7 @@ const control_persist = require('./control_persist');
 const control_experiment = require('./control_experiment');
 const { markFc1Active, getFc1LastMsgTs, getFc1LastMsgAgeSec } = require('./fc1_liveness');
 const fc_derived = require('./fc_derived');
-const { FC2_DB_TOPICS, subscribeFc2 } = require('./fc2');
+const { FC2_DB_TOPICS, subscribeFc2, migrateFc2Schema, insertManualRun } = require('./fc2');
 
 // Fail fast if database password is not configured
 if (!process.env.TIMESCALE_PASSWORD) {
@@ -287,6 +287,8 @@ async function initDb() {
         // every bridge boot; no-op if the table already exists.
         await control_experiment.migrateExperimentSchema(pool);
         console.log('[db] fc_experiments schema ensured');
+        await migrateFc2Schema(pool);
+        console.log('[db] fc2_manual_runs schema ensured');
         console.log('[db] Schema initialized');
     } catch (err) {
         console.error('[db] Schema init failed:', err.message);
@@ -1215,7 +1217,10 @@ rclnodejs.init().then(async () => {
 
     // FC-2 outdoor sprinklers: stored as fc2.*, live frames keyed fc2.* (no FC-1 liveness).
     // Last on purpose: nothing FC-2 may delay or break FC-1 subscriptions.
-    subscribeFc2(node, { insertTelemetry, broadcast, transientLocalQos });
+    subscribeFc2(node, {
+        insertTelemetry, broadcast, transientLocalQos,
+        insertManualRun: (rec, ts) => insertManualRun(pool, rec, ts),
+    });
 
     rosReady = true;
     node.spin();

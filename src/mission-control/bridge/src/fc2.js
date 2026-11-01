@@ -13,14 +13,39 @@ const FC2_TOPICS = [
     { ros: '/fc2/weather/precipitation', type: F, db: 'fc2.precipitation' },
     { ros: '/fc2/weather/et0', type: F, db: 'fc2.et0' },
     { ros: '/fc2/weather/age_sec', type: F, db: 'fc2.weather_age_sec' },
+    // One JSON record per finished button run; stored whole in fc2_manual_runs,
+    // and its length as fc2.manual_sec so charts can plot it beside duty.
+    { ros: '/fc2/manual_run', type: 'std_msgs/msg/String', db: 'fc2.manual_sec', manualRun: true },
 ];
 const FC2_DB_TOPICS = FC2_TOPICS.map(t => t.db);
 
-function subscribeFc2(node, { insertTelemetry, broadcast, transientLocalQos, now = Date.now }) {
+function parseManualRun(text) {
+    try {
+        const rec = JSON.parse(text);
+        return rec && Number.isFinite(rec.duration_sec) ? rec : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function subscribeFc2(node, { insertTelemetry, insertManualRun, broadcast, transientLocalQos, now = Date.now }) {
     for (const t of FC2_TOPICS) {
         const handler = async (msg) => {
-            const value = t.type === 'std_msgs/msg/Bool' ? (msg.data ? 1 : 0) : msg.data;
+            let value = t.type === 'std_msgs/msg/Bool' ? (msg.data ? 1 : 0) : msg.data;
             const ts = now();
+            if (t.manualRun) {
+                const rec = parseManualRun(msg.data);
+                if (!rec) {
+                    console.warn('[fc2] dropped malformed manual run:', msg.data);
+                    return;
+                }
+                value = rec.duration_sec;
+                try {
+                    await insertManualRun(rec, ts);
+                } catch (e) {
+                    console.warn('[bridge] fc2_manual_runs insert failed:', e.message);
+                }
+            }
             try {
                 await insertTelemetry(t.db, value, ts, ts * 1e6);
             } catch (e) {
@@ -37,4 +62,33 @@ function subscribeFc2(node, { insertTelemetry, broadcast, transientLocalQos, now
     }
 }
 
-module.exports = { FC2_TOPICS, FC2_DB_TOPICS, subscribeFc2 };
+async function migrateFc2Schema(pool) {
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS fc2_manual_runs (
+            started_at             TIMESTAMPTZ      NOT NULL,
+            ended_at               TIMESTAMPTZ      NOT NULL,
+            duration_sec           DOUBLE PRECISION NOT NULL,
+            presses                INTEGER          NOT NULL,
+            ended_by               TEXT             NOT NULL,
+            joined_scheduled_burst BOOLEAN          NOT NULL,
+            mode                   TEXT,
+            bursts_per_hour        DOUBLE PRECISION,
+            since_last_burst_sec   DOUBLE PRECISION
+        )
+    `);
+}
+
+// The Pi has no RTC, so times come from the bridge clock at receipt:
+// ended_at = now, started_at = now - duration.
+async function insertManualRun(pool, rec, tsMs) {
+    const end = tsMs / 1000;
+    await pool.query(
+        `INSERT INTO fc2_manual_runs (started_at, ended_at, duration_sec, presses, ended_by,
+            joined_scheduled_burst, mode, bursts_per_hour, since_last_burst_sec)
+         VALUES (to_timestamp($1), to_timestamp($2), $3, $4, $5, $6, $7, $8, $9)`,
+        [end - rec.duration_sec, end, rec.duration_sec, rec.presses, rec.ended_by,
+            rec.joined_scheduled_burst, rec.mode ?? null, rec.bursts_per_hour ?? null,
+            rec.since_last_burst_sec ?? null]);
+}
+
+module.exports = { FC2_TOPICS, FC2_DB_TOPICS, subscribeFc2, migrateFc2Schema, insertManualRun };

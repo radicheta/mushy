@@ -17,7 +17,8 @@
         { value: 0, string: 'weather' },
         { value: 1, string: 'raining' },
         { value: 2, string: 'fallback' },
-        { value: 3, string: 'night' }
+        { value: 3, string: 'night' },
+        { value: 4, string: 'manual' }
     ];
 
     // key is the bridge topic (FC2_DB_TOPICS in bridge/src/fc2.js).
@@ -25,13 +26,14 @@
         { key: 'fc2.valve',            name: 'Valve',                unit: '',         min: 0, max: 1 },
         { key: 'fc2.duty_pct_1h',      name: 'Duty (1 h)',           unit: '%',        min: 0, max: 100 },
         { key: 'fc2.bursts_per_hour',  name: 'Bursts per hour',      unit: 'bursts/h' },
-        { key: 'fc2.mode',             name: 'Mode',                 unit: '',         enumerations: MODES, min: 0, max: 3 },
+        { key: 'fc2.mode',             name: 'Mode',                 unit: '',         enumerations: MODES, min: 0, max: 4 },
         { key: 'fc2.temperature',      name: 'Temperature',          unit: '°C' },
         { key: 'fc2.humidity',         name: 'Humidity',             unit: '%',        min: 0, max: 100 },
         { key: 'fc2.wind',             name: 'Wind',                 unit: 'km/h' },
         { key: 'fc2.precipitation',    name: 'Precipitation',        unit: 'mm' },
         { key: 'fc2.et0',              name: 'Evapotranspiration (ET0)', unit: 'mm' },
-        { key: 'fc2.weather_age_sec',  name: 'Weather age',          unit: 's' }
+        { key: 'fc2.weather_age_sec',  name: 'Weather age',          unit: 's' },
+        { key: 'fc2.manual_sec',       name: 'Manual run',           unit: 's' }
     ].map(function (t) {
         t.identifier = { namespace: 'log-yard', key: t.key };
         return t;
@@ -44,7 +46,7 @@
         identifier: { namespace: 'log-yard', key: 'fc2.overview' },
         name: 'FC-2 duty vs weather',
         type: 'telemetry.plot.overlay',
-        composition: ['fc2.duty_pct_1h', 'fc2.temperature', 'fc2.humidity', 'fc2.wind', 'fc2.mode']
+        composition: ['fc2.duty_pct_1h', 'fc2.temperature', 'fc2.humidity', 'fc2.wind', 'fc2.mode', 'fc2.manual_sec']
             .map(function (key) { return { namespace: 'log-yard', key: key }; }),
         configuration: { series: [] }
     };
