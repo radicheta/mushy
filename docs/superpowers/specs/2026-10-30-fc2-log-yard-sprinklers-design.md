@@ -260,3 +260,49 @@ unit), not the chamber logic.
   wired. Choose a pin whose default pull keeps the valve closed during boot.
 - Pi model and OS. FC-1 runs Ubuntu 24.04 with ROS2 Jazzy, and FC-2 assumes the
   same; a Pi Zero-class board would put Jazzy in question.
+
+## Manual button (MUSHY-171, added 2026-10-31)
+
+The farmer walks past the logs, feels they are dry, and presses a button
+nearby to water them on demand. The button sits on top of the schedule and
+doesn't replace it.
+
+**Hardware.** An outdoor momentary pushbutton (IP65 or better) near the logs,
+on a spare pair of the valve Cat5e: one wire to a GPIO input, the other to Pi
+ground. Lab-end protection, since it is 15 m of outdoor cable next to a
+switching coil: a 4.7 kΩ pull-up to 3.3 V, a 1 kΩ series resistor into the pin,
+a small capacitor to ground, and a TVS diode across the pair. The code also
+enables the Pi's internal pull-up, so low means pressed.
+
+**Behaviour.**
+
+- A short press opens the valve now for `manual_pulse_sec` (default 20 s).
+  Each further press adds another `manual_pulse_sec`. A press during a
+  scheduled burst extends that burst.
+- A long press (held 2 s) closes the valve now, whether the button or the
+  schedule opened it. The next scheduled burst stays on time.
+- Cap: one continuous opening never goes past `max_open_sec - 2` from when it
+  opened. A press near the cap adds what fits; after that, presses add nothing.
+  So the button never trips the max-on guard.
+- It works in every rule mode (weather, raining, night, fallback) and never
+  moves the schedule.
+- While the guard holds a burst shut, presses are ignored until nothing wants
+  the valve open any more.
+- A press counts only if held 100 ms (cable noise). The 100 ms and the 2 s are
+  constants in `manual.py`, not settings.
+
+**Settings.** `manual_pulse_sec`: live, persisted, at most `max_open_sec - 2`.
+`button_gpio_pin`: startup-only, and -1 means no button. The button is read
+whenever a pin is set, in simulation mode too, so it can be tested before the
+valve is wired.
+
+**Data (for tuning the schedule).** Each finished manual run is published once
+on `fc2/manual_run` (`std_msgs/String`, JSON) and written to the journal:
+`duration_sec`, `presses` (including presses ignored at the cap), `ended_by`
+(`timer` | `long_press` | `guard`), `joined_scheduled_burst`, and the rule's
+`mode`, `bursts_per_hour` and `since_last_burst_sec` at the first press. The
+bridge stores each run as a row in `fc2_manual_runs`, with times from its own
+clock (`ended_at` = receipt, `started_at` = receipt minus duration), since the
+Pi has no RTC. It also stores the duration as `fc2.manual_sec` telemetry.
+`fc2/mode` shows `manual` (code 4) while a run is active. A run that ends
+during a WiFi drop is lost from Timescale but stays in the Pi's journal.

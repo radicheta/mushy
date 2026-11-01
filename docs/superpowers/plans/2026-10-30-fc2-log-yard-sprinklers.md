@@ -409,10 +409,10 @@ def test_fetch_failure_goes_fallback_valve_closed_at_destroy(node_factory, tmp_p
 ```bash
 docker build -f docker/fc-core-test.Dockerfile -t fc-core-test .
 docker run --rm --network none -v "$PWD/src/outdoor:/src:ro" --entrypoint bash fc-core-test \
-  -c 'source /opt/ros/jazzy/setup.bash && cd /src/fc2-core && PYTHONPATH=/src/fc2-core python3 -m pytest -q -p no:cacheprovider fc2_core/test'
+  -c 'source /opt/ros/jazzy/setup.bash && cd /src/fc2-core && PYTHONPATH=/src/fc2-core:$PYTHONPATH python3 -m pytest -q -p no:cacheprovider fc2_core/test'
 ```
 
-(PyYAML comes with the ROS image as `python3-yaml`.)
+(PyYAML comes with the ROS image as `python3-yaml`. Append to PYTHONPATH, never replace it: replacing drops the ROS path from setup.bash, `rclpy` fails to import, and `test_node.py` skips while the run still reports green.)
 
 - [ ] **Step 3: Implement `fc2_node.py`, `fc2_config.yaml`, `fc2.launch.py`**
 - [ ] **Step 4: Run in docker, expect PASS** — the whole `fc2_core/test` directory, pure tests included
