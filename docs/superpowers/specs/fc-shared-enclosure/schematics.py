@@ -139,8 +139,109 @@ def fc2_permaproto():
         elm.Ground().at(pi.GND)
 
 
+def pictorial_mosfet_cell():
+    """Half-size breadboard view of one low-side MOSFET switch channel."""
+    import schemdraw.pictorial as pic
+    with schemdraw.Drawing(file=str(OUT / "5_pictorial_mosfet_cell.svg"), show=False) as d:
+        d.config(fontsize=11)
+        bb = pic.Breadboard()
+        d += bb
+        # transistor: TO-92 stands in for the logic-level MOSFET (real part is TO-220)
+        Q = pic.TO92().at(bb.E15)
+        d += Q
+        # gate series resistor and pulldown
+        Rg = pic.Resistor(value=100).at(bb.B8).right()
+        d += Rg
+        Rgs = pic.Resistor(value=10000).at(bb.A20).down()
+        d += Rgs
+        # flyback diode and the load (LED stands in for mister/vent/LED)
+        D = pic.Diode().at(bb.A26).right()
+        d += D
+        load = pic.LED().at(bb.H26)
+        d += load
+        # jumpers (schematic Lines on top of the board)
+        elm.Line().at(Q.pin1).to(Rg.end).color("#1d4ed8")          # gate <- Rg
+        elm.Line().at(Rg.start).to(bb.B4).color("#1d4ed8")          # Rg <- GPIO jumper
+        elm.Line().at(Q.pin1).to(Rgs.start).color("#1d4ed8")        # gate -> pulldown
+        elm.Line().at(Rgs.end).to(bb.J20).color("#111")            # pulldown -> gnd rail row
+        elm.Line().at(Q.pin3).to(bb.J15).color("#111")            # source -> gnd
+        elm.Line().at(Q.pin2).to(D.start).color("#b45309")         # drain -> load return / flyback
+        # labels
+        elm.Label().at(bb.A2).label("GPIO", halign="right", color="#1d4ed8")
+        elm.Label().at(bb.J2).label("GND rail", halign="right")
+        elm.Label().at(Q.case_center).label("MOSFET\n(TO-220 real)", ofst=(0, -1.2), fontsize=10)
+        elm.Label().at(load.xy).label("load\nmister/LED/vent", ofst=(1.4, 0), fontsize=10, halign="left")
+        elm.Label().at(D.center).label("flyback", ofst=(0, 0.6), fontsize=9)
+
+
+def pictorial_fc2_driver():
+    """Half-size breadboard view of FC-2's LED driver + button RC filter."""
+    import schemdraw.pictorial as pic
+    with schemdraw.Drawing(file=str(OUT / "6_pictorial_fc2_driver.svg"), show=False) as d:
+        d.config(fontsize=11)
+        bb = pic.Breadboard()
+        d += bb
+        # LED driver: 2N2222 + base R + LED
+        T = pic.TO92().at(bb.E10)
+        d += T
+        Rb = pic.Resistor(value=1000).at(bb.B4).right()
+        d += Rb
+        led = pic.LEDGreen().at(bb.A16)
+        d += led
+        # button RC: pull-up, series R, cap
+        Rpu = pic.Resistor(value=10000).at(bb.H4).right()
+        d += Rpu
+        Rser = pic.Resistor(value=1000).at(bb.H12).right()
+        d += Rser
+        Ccer = pic.CapacitorCeramic().at(bb.J18).down()
+        d += Ccer
+        # jumpers
+        elm.Line().at(T.pin1).to(Rb.end).color("#16a34a")      # base <- 1k
+        elm.Line().at(Rb.start).to(bb.B2).color("#16a34a")      # 1k <- GPIO13
+        elm.Line().at(T.pin3).to(bb.J10).color("#111")         # emitter -> GND
+        elm.Line().at(T.pin2).to(led.xy).color("#b45309")       # collector -> LED
+        # labels
+        elm.Label().at(bb.A2).label("GPIO13", halign="right", color="#16a34a")
+        elm.Label().at(T.case_center).label("2N2222", ofst=(0, -1.2), fontsize=10)
+        elm.Label().at(led.xy).label("button LED\n(5V, Br pair)", ofst=(1.4, 0), halign="left", fontsize=10)
+        elm.Label().at(Rpu.start).label("3V3", ofst=(-1.0, 0), halign="right", fontsize=10)
+        elm.Label().at(Rser.end).label("→ Bl pair\nbutton @ logs\n(+5.1V zener)", ofst=(1.4, 0), halign="left", fontsize=10)
+        elm.Label().at(bb.J20).label("100nF -> GND", ofst=(0, -0.8), fontsize=9)
+        elm.Label().at(bb.J2).label("GND rail", halign="right")
+
+
+def pictorial_fc1_board():
+    """Fuller FC-1 breadboard: Pi header block jumpering out to the MOSFET bank + sensors."""
+    import schemdraw.pictorial as pic
+    with schemdraw.Drawing(file=str(OUT / "7_pictorial_fc1_board.svg"), show=False) as d:
+        d.config(fontsize=10)
+        bb = pic.Breadboard()
+        d += bb
+        # Pi header as a labelled block to the left of the board
+        pi = elm.RBox(w=2.2, h=6).at(bb.A1).left().fill("#dbeafe").label("Pi 4\nheader", loc="center")
+        d += pi
+        # three MOSFETs (humidifier / light / vent)
+        for i, (col, name, col_hex) in enumerate(
+            [(8, "hum 27", "#2563eb"), (16, "light 18", "#2563eb"), (24, "vent ??", "#2563eb")]
+        ):
+            Q = pic.TO92().at(bb.pin(f"E{col}") if hasattr(bb, "pin") else getattr(bb, f"E{col}"))
+            d += Q
+            elm.Line().at(getattr(bb, f"B{col-3}")).to(Q.pin1).color(col_hex)
+            elm.Line().at(Q.pin3).to(getattr(bb, f"J{col}")).color("#111")
+            elm.Label().at(Q.case_center).label(name, ofst=(0, -1.1), fontsize=9)
+        # two I2C sensor blocks on the lower half
+        s1 = pic.DIP(npins=6).at(bb.F4)
+        d += s1
+        s2 = pic.DIP(npins=6).at(bb.F14)
+        d += s2
+        elm.Label().at(s1.center if hasattr(s1, "center") else bb.F4).label("SHT30 0x44", ofst=(0, 1.0), fontsize=9)
+        elm.Label().at(bb.F14).label("SCD41 0x62", ofst=(0, 1.0), fontsize=9)
+        elm.Label().at(bb.A30).label("fan: 4-pin header (not shown)", halign="left", fontsize=9)
+
+
 if __name__ == "__main__":
-    for fn in (mosfet_cell, fc1_mosfet_board, fc1_permaproto, fc2_permaproto):
+    for fn in (mosfet_cell, fc1_mosfet_board, fc1_permaproto, fc2_permaproto,
+               pictorial_mosfet_cell, pictorial_fc2_driver, pictorial_fc1_board):
         try:
             fn()
             print("ok:", fn.__name__)
