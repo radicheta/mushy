@@ -1,10 +1,13 @@
 ---
 gsd_state_version: 1.0
-milestone: 999.33
-milestone_name: Digital Twin / FC-1 Steady Humidity Hold
-status: executing
-last_updated: "2026-08-21T14:45:00.000Z"
-last_activity: 2026-08-21 -- backlog triage against the running system; MUSHY-99 and MUSHY-87 closed, MUSHY-86 built but not deployed
+milestone: none
+milestone_name: no numbered milestone; work runs ticket by ticket in Plane (MUSHY-*)
+status: ticket-driven
+last_updated: "2026-11-25T23:30:00.000Z"
+last_activity: 2026-11-25 -- Plane triage of all 87 open MUSHY tickets; 999.33 marked dormant (no commits since 2026-09-03)
+# 999.33 (digital twin / steady hold) was the "current milestone" here from
+# 2026-07-27 until this update. Its last commit is 2026-09-03 (MUSHY-154);
+# fruiting has run on a plain 95% band since 2026-11-11 (MUSHY-185).
 # v1.12 is NOT paused. It cut over to production on 2026-08-18 and the Python
 # agent has served Signal alone since. The old `paused_progress: 74%` block was
 # a 2026-08-17 snapshot that outlived its facts: it called the milestone
@@ -30,7 +33,45 @@ prior_milestone_progress:
 > the phase-level paper trail is fine still applies to everything below the
 > current-state section.
 
-## Current State (2026-08-17)
+## Current State (2026-11-25)
+
+**No numbered milestone is active.** Since about 2026-09 the work has run ticket by
+ticket in Plane. This file and ROADMAP.md stopped being updated on 2026-08-30;
+everything from then until now lives only in tickets and git. For status, read Plane.
+
+**Dormant: 999.33, the digital twin and steady-hold control arc.** Last commit
+2026-09-03 (MUSHY-154, Irma). About 26 tickets stay open in Backlog (56, 61-63,
+65, 67-72, 74, 114, 125, 135, 137, 138, 146-149, 151-155). Fruiting now holds a
+plain band centred on 95% (MUSHY-185, set live 2026-11-11). Whether to keep those
+tickets under one parked epic or cancel them is an open decision for Santi.
+MUSHY-138 carries a standing "do not push" (see project memory).
+
+**Landed since 2026-08-30 (main):**
+
+- MUSHY-150: chamber model structure chosen by held-out replay (closed 2026-09-03).
+- MUSHY-157 / 159: alerts only for actionable outages, and a controller restart
+  detector (deployed 2026-09-06; 159 still has no live-fire).
+- MUSHY-162: gate / extractor fixes after the Anthropic credit outages (still open).
+- MUSHY-168 / 170: FC-2 weather-driven sprinkler software, plus the bridge DDS peer
+  list in the repo. FC-2 runs in sim mode; the hardware is MUSHY-172.
+- MUSHY-179 / 182: Mission Control UYT time picker; year-long history read from an
+  hourly continuous aggregate.
+- MUSHY-186 / 188 / 192: timelapse burn-in bar, local lit-only days, and the daily
+  cumulative 5 s recap on Signal (runs every evening at 20:30 UYT since 2026-11-17).
+
+**Unmerged branches (2026-11-25):** `mushy-171-manual-button` (3 ahead),
+`mushy-175-inoc-commit` (2), `mushy-178` (2), `bone-43-signal-router` (6, built
+not deployed). `mushy-179-*` and `mushy-182-*` are merged and can be deleted.
+
+**Top of the queue (after the 2026-11-25 triage):** MUSHY-35 (rotate the leaked
+WiFi PSK and OpenVPN key), MUSHY-175 (inoc sessions reach farmOS whole; children
+161, 165, 166), MUSHY-173/174 (SCD41 drops off I2C; flapping pages),
+MUSHY-167 (confirmed harvests save to farmOS), MUSHY-168 (blocked by 172).
+
+**Drift to fix at the next fc1 deploy:** the repo `fc_config.yaml` still has
+fruiting 0.90 / 0.885 / 0.915; live is 0.95 / 0.935 / 0.965 (MUSHY-185).
+
+## Current State (2026-08-17, historical)
 
 **Two active lines.** The FC-1 control arc -- the digital twin (MUSHY-52) and the
 steady-hold investigation (MUSHY-56) -- carried every commit from 2026-07-27 to
