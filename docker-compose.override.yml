@@ -85,12 +85,15 @@ services:
       - ROUTER_DB=/var/lib/signal-router/router.db
       - ROUTER_BIND=0.0.0.0:8080
       - SIGNAL_CLI_URL=http://signal-cli:8080
-      - BOT_NUMBER=${SIGNAL_SENDER}
+      # :? = compose refuses to start with a hole in the farm whitelist (I-2).
+      - BOT_NUMBER=${SIGNAL_SENDER:?SIGNAL_SENDER must be set}
       - ROUTER_MODE=${ROUTER_MODE:-shadow}
       - ROUTER_POLL_SEC=${ROUTER_POLL_SEC:-30}
       - ROUTER_WINDOW_SEC=${ROUTER_WINDOW_SEC:-1800}
       # The router drops empty entries, so an unset SIGNAL_ADDITIONAL_SENDERS is safe.
-      - FARM_SENDERS=${SIGNAL_SENDER},${SIGNAL_RECIPIENT},${SIGNAL_ADDITIONAL_SENDERS}
+      # Must equal the farm agent's whitelist (allowed_senders); the router logs a
+      # masked `config bot=... farm_senders=...` line at startup to compare.
+      - FARM_SENDERS=${SIGNAL_SENDER:?SIGNAL_SENDER must be set},${SIGNAL_RECIPIENT:?SIGNAL_RECIPIENT must be set},${SIGNAL_ADDITIONAL_SENDERS}
       # alerter-py's farm gate; shared signal-net network resolves the name.
       - FARM_GATE_URL=http://alerter-py:8090/gate/classify
       - RELAY_URL=http://10.66.0.1:8787
@@ -259,9 +262,11 @@ services:
       context: ./src/farm-agent
       dockerfile: Dockerfile
     restart: unless-stopped
-    # 2026-11-24 BONE-43: reads Signal via signal-router:8080.
-    depends_on:
-      - signal-router
+    # 2026-11-24 BONE-43: reads Signal via signal-router:8080 (FARM_SIGNAL_API_URL
+    # below). No depends_on on signal-router, on purpose: rollback starts
+    # alerter-py alone against signal-cli, and a dependency would start the
+    # router again (two /v1/receive readers). Deploy order is in the
+    # reply-relay README ("Signal inbox router").
     # MUSHY-41: host.docker.internal must resolve or BOTH the whisper call
     # (WHISPER_URL below) and the Phase 63 chamber WS (BRIDGE_WS_URL, whose
     # code default is ws://host.docker.internal:8081) fail. The Node alerter
@@ -318,11 +323,13 @@ services:
       - ALERT_SCD41_ENABLED=${ALERT_SCD41_ENABLED:-true}
       # Internal compose network name -- signal-cli is deliberately NOT published
       # to the host (D-13), so this must resolve via signal-net.
-      # 2026-11-24 BONE-43: literal, NOT ${SIGNAL_API_URL}. alerter-py reads Signal
-      # through signal-router now (the single /v1/receive reader). The bridge reads
-      # ${SIGNAL_API_URL} with a different default (localhost:8085), so a value set
-      # in .env for the bridge must not leak in here.
-      - SIGNAL_API_URL=http://signal-router:8080
+      # 2026-11-24 BONE-43: alerter-py reads Signal through signal-router (the
+      # single /v1/receive reader). FARM_SIGNAL_API_URL is a NEW name on purpose:
+      # the bridge reads ${SIGNAL_API_URL} with another default (localhost:8085),
+      # so that value must not leak in here. Rollback = stop the router, then set
+      # FARM_SIGNAL_API_URL=http://signal-cli:8080 in root .env (see the
+      # reply-relay README, "Signal inbox router").
+      - SIGNAL_API_URL=${FARM_SIGNAL_API_URL:-http://signal-router:8080}
       # 2026-11-24 BONE-43: router reads are cheap local-DB reads; 10 s keeps the
       # latency added by the extra hop <= 10 s (was 30 s against signal-cli).
       - ALERT_RECEIVE_POLL_SEC=10
