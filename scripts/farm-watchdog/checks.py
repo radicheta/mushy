@@ -9,6 +9,7 @@ nobody noticed:
   telemetry arriving    the chamber alerter was DEAF for 1.5 days (MUSHY-97)
   parked farm records   a confirmed 9-block session lost 17 days (MUSHY-75)
   captures answered     out of API credit: 19 captures, 4 days, no reply (MUSHY-162)
+  signal router         BONE-43: single inbox reader; down = the whole farm deaf
   container restarting  a crash-looping dependent logged the cause for 3 days
 
 The framing that ties them together, and the reason none of these is a liveness
@@ -28,8 +29,11 @@ ASCII-only. No em-dashes.
 
 from __future__ import annotations
 
+import json
+
 OK = "ok"
 BROKEN = "broken"
+DEGRADED = "degraded"
 UNKNOWN = "unknown"
 
 
@@ -89,6 +93,45 @@ def check_whisper(status, model_loaded) -> dict:
     if status != 200:
         return verdict("whisper", BROKEN, f"HTTP {status}")
     return verdict("whisper", OK, f"reachable, model_loaded={model_loaded}")
+
+
+def check_signal_router(status, body, now_ms) -> dict:
+    """The Signal inbox router (BONE-43) is the ONLY reader of the inbox.
+
+    If it dies or wedges the farm goes deaf while every container looks fine.
+    /healthz answers 503 when polling stalls or a farm envelope sits unread;
+    the body says which. Replies the router could not relay for over an hour
+    are DEGRADED: the inbox is read, but assistant answers are not landing.
+    """
+    name = "signal-router"
+    if status is None:
+        return verdict(name, BROKEN, "no response")
+    try:
+        data = json.loads(body)
+        if not isinstance(data, dict):
+            raise ValueError
+    except (TypeError, ValueError):
+        return verdict(name, BROKEN, f"HTTP {status}, body is not router JSON")
+    if status == 503:
+        why = []
+        poll = data.get("last_poll_ok_ms")
+        if poll is None:
+            why.append("never polled OK")
+        elif now_ms - poll > 5 * 60_000:
+            why.append(f"last good poll {int((now_ms - poll) / 60_000)}min ago")
+        farm = data.get("oldest_farm_ready_ms")
+        if farm is not None:
+            why.append(f"farm envelope unread for {int((now_ms - farm) / 60_000)}min")
+        return verdict(name, BROKEN, "unhealthy: " + ("; ".join(why) or "reported 503"))
+    if status != 200:
+        return verdict(name, BROKEN, f"HTTP {status}, expected 200")
+    oldest = data.get("oldest_pending_relay_ms")
+    if oldest is not None and now_ms - oldest > 3_600_000:
+        return verdict(
+            name, DEGRADED,
+            f"assistant replies undelivered for {int((now_ms - oldest) / 3_600_000)}h "
+            f"({data.get('pending_relay')} pending, mode={data.get('mode')})")
+    return verdict(name, OK, f"mode={data.get('mode')}")
 
 
 # ---------------------------------------------------------------------------
@@ -243,8 +286,11 @@ def summarise(results: list[dict]) -> dict:
     """
     broken = [r for r in results if r["state"] == BROKEN]
     unknown = [r for r in results if r["state"] == UNKNOWN]
+    degraded = [r for r in results if r["state"] == DEGRADED]
     if broken:
         state = BROKEN
+    elif degraded and not unknown:
+        state = DEGRADED
     elif unknown:
         state = UNKNOWN
     else:
@@ -253,6 +299,7 @@ def summarise(results: list[dict]) -> dict:
         "state": state,
         "broken": [r["check"] for r in broken],
         "unknown": [r["check"] for r in unknown],
+        "degraded": [r["check"] for r in degraded],
         "checks": results,
     }
 
@@ -266,6 +313,9 @@ def alert_text(summary: dict) -> str:
     for r in summary["checks"]:
         if r["state"] == UNKNOWN:
             lines.append(f"UNKNOWN {r['check']}: {r['detail']}")
+    for r in summary["checks"]:
+        if r["state"] == DEGRADED:
+            lines.append(f"DEGRADED {r['check']}: {r['detail']}")
     return "\n".join(lines) or "all capabilities ok"
 
 

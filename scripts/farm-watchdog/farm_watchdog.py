@@ -17,7 +17,7 @@ reported four network-detached containers as `healthy` for three days, because
 their healthchecks curl localhost inside the container, which succeeds when the
 container has no network at all.
 
-Exit codes:  0 all capabilities ok   1 something BROKEN   2 something UNKNOWN
+Exit codes:  0 all capabilities ok   1 something BROKEN   2 something UNKNOWN   3 only DEGRADED
 
   farm_watchdog.py                # human-readable
   farm_watchdog.py --json         # machine-readable, for a heartbeat payload
@@ -55,7 +55,8 @@ HTTP_PROBES = [
     ("bridge", os.environ.get("BRIDGE_HEALTH_URL", "http://127.0.0.1:8081/health")),
     ("mission_control", os.environ.get("MC_URL", "http://127.0.0.1:8080/")),
 ]
-WHISPER_URL = os.environ.get("WHISPER_HEALTH_URL", "http://127.0.0.1:8090/health")
+ROUTER_URL = "http://127.0.0.1:8086/healthz"
+WHISPER_URL =os.environ.get("WHISPER_HEALTH_URL", "http://127.0.0.1:8090/health")
 
 TIMESCALE_CONTAINER = os.environ.get("TIMESCALE_CONTAINER", "mushy-timescale-1")
 
@@ -174,6 +175,10 @@ def run_checks() -> dict:
     for name, url in HTTP_PROBES:
         status, _ = _get(url)
         results.append(checks.check_http(name, status))
+
+    status, body = _get(ROUTER_URL)
+    results.append(checks.check_signal_router(
+        status, body, int(datetime.now(timezone.utc).timestamp() * 1000)))
 
     status, loaded = fetch_whisper()
     results.append(checks.check_whisper(status, loaded))
@@ -310,14 +315,14 @@ def main() -> int:
         print(json.dumps(summary, indent=2))
     else:
         for r in summary["checks"]:
-            mark = {checks.OK: "ok  ", checks.BROKEN: "FAIL", checks.UNKNOWN: "????"}[r["state"]]
+            mark = {checks.OK: "ok  ", checks.BROKEN: "FAIL", checks.UNKNOWN: "????", checks.DEGRADED: "WARN"}[r["state"]]
             print(f"  [{mark}] {r['check']}: {r['detail']}")
         print(f"\n  overall: {summary['state'].upper()}")
 
     if args.notify:
         notify(summary)
 
-    return {checks.OK: 0, checks.BROKEN: 1, checks.UNKNOWN: 2}[summary["state"]]
+    return {checks.OK: 0, checks.BROKEN: 1, checks.UNKNOWN: 2, checks.DEGRADED: 3}[summary["state"]]
 
 
 if __name__ == "__main__":
