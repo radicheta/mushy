@@ -260,6 +260,9 @@ class TenantConfig:
     # --- Transcription ---
     whisper_url: str
 
+    # --- Signal inbox router (BONE-43) ---
+    gate_http_bind: str                      # host:port for read-only POST /gate/classify
+
     # --- Capture ---
     capture_base_dir: str
     capture_retention_days: int
@@ -361,6 +364,9 @@ def load(env: dict[str, str] | None = None) -> TenantConfig:
     # --- Transcription ---
     whisper_url = env.get("WHISPER_URL") or "http://host.docker.internal:8090"
 
+    # --- Signal inbox router (BONE-43) ---
+    gate_http_bind = env.get("GATE_HTTP_BIND") or "0.0.0.0:8090"
+
     # --- Capture ---
     capture_base_dir = env.get("CAPTURE_BASE_PATH") or "/data/signal-capture"
     capture_retention_days = _parse_int_env(env, "CAPTURE_RETENTION_DAYS", 30)
@@ -422,6 +428,7 @@ def load(env: dict[str, str] | None = None) -> TenantConfig:
         timescale_db=timescale_db,
         timescale_user=timescale_user,
         whisper_url=whisper_url,
+        gate_http_bind=gate_http_bind,
         capture_base_dir=capture_base_dir,
         capture_retention_days=capture_retention_days,
         receive_poll_sec=receive_poll_sec,

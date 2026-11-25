@@ -73,6 +73,8 @@ def create_event_gate(
         env_ctx: dict,
         last_bot_outbound: dict | None,
         now_ms: int,
+        *,
+        ping_window: bool = False,
     ) -> dict:
         """Apply the event-gate decision flow.
 
@@ -83,13 +85,16 @@ def create_event_gate(
             last_bot_outbound: Last outbound bot message (for rule_negative ack-window check).
                                None = no prior bot message in this session.
             now_ms:            Current epoch in milliseconds.
+            ping_window:       BONE-43: the sender is inside a 30-min window after an
+                               assistant ping. rule_positive is skipped except its
+                               attachment branch; text goes on to rule_negative/Haiku.
 
         Returns:
             {gate, allow_extract, allow_convo}  -- never raises (fail-open).
         """
         # --- Step 1: rule_positive fast-path ---
         pos = rule_positive(env_ctx)
-        if pos.get("hit"):
+        if pos.get("hit") and (not ping_window or pos.get("kind") == "image_or_audio"):
             return {
                 "gate": GATE_FAST_EVENT,
                 "allow_extract": True,

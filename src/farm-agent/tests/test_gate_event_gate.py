@@ -361,3 +361,48 @@ async def test_corpus_event_recall():
         f"SC-2 FAILED: recall={recall:.3f} ({passed}/{total}), threshold=0.95.\n"
         f"Denied extract rows:\n" + "\n".join(denied)
     )
+
+
+# ---------------------------------------------------------------------------
+# BONE-43: ping_window flag (Signal inbox router, routing rule 4)
+# ---------------------------------------------------------------------------
+
+# "OK" and "PR" both match STRAIN_RE, so rule_positive's strain branch fires
+# on this text by default. Inside a ping window that branch must be skipped.
+_PING_REPLY_CTX = {"text": "OK, merge the PR", "transcript": None, "attachmentCount": 0}
+_CHITCHAT = {"is_event": False, "kind": "chitchat", "confidence": 0.95}
+
+
+@pytest.mark.asyncio
+async def test_ping_window_skips_strain_rule():
+    client = FakeAnthropicClient(tool_input=_CHITCHAT)
+    gate = _make_gate(client)
+
+    result = await gate["classify"](_PING_REPLY_CTX, None, _NOW_MS, ping_window=True)
+
+    assert result["gate"] == "haiku_chitchat"
+    assert result["allow_extract"] is False
+    assert len(client.calls) == 1, "text inside a ping window goes to Haiku"
+
+
+@pytest.mark.asyncio
+async def test_ping_window_attachment_is_farm():
+    client = FakeAnthropicClient(tool_input=_CHITCHAT)
+    gate = _make_gate(client)
+
+    result = await gate["classify"](_ATTACHMENT_CTX, None, _NOW_MS, ping_window=True)
+
+    assert result["gate"] == "fast_event"
+    assert result["allow_extract"] is True
+    assert client.calls == []
+
+
+@pytest.mark.asyncio
+async def test_default_unchanged():
+    client = FakeAnthropicClient(tool_input=_CHITCHAT)
+    gate = _make_gate(client)
+
+    result = await gate["classify"](_PING_REPLY_CTX, None, _NOW_MS)
+
+    assert result["gate"] == "fast_event"
+    assert client.calls == []
