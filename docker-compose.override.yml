@@ -87,7 +87,7 @@ services:
       - SIGNAL_CLI_URL=http://signal-cli:8080
       - BOT_NUMBER=${SIGNAL_SENDER}
       - ROUTER_MODE=${ROUTER_MODE:-shadow}
-      - ROUTER_POLL_SEC=${ROUTER_POLL_SEC:-5}
+      - ROUTER_POLL_SEC=${ROUTER_POLL_SEC:-30}
       - ROUTER_WINDOW_SEC=${ROUTER_WINDOW_SEC:-1800}
       # The router drops empty entries, so an unset SIGNAL_ADDITIONAL_SENDERS is safe.
       - FARM_SENDERS=${SIGNAL_SENDER},${SIGNAL_RECIPIENT},${SIGNAL_ADDITIONAL_SENDERS}
@@ -104,7 +104,9 @@ services:
     ports:
       - "127.0.0.1:8086:8080"
     # signal-net: reach signal-cli and alerter-py. default: the route to the
-    # relay at 10.66.0.1:8787 (probed 2026-11-24: a plain `docker run` on the default bridge gets 403 from /queue/santi = reachable, so no extra route or network_mode is needed).
+    # relay at 10.66.0.1:8787. Probed 2026-11-24: a plain `docker run` on the
+    # default bridge gets 403 from /queue/santi (= reachable), so no extra
+    # route or network_mode is needed.
     networks:
       - signal-net
       - default
