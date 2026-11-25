@@ -56,7 +56,7 @@ HTTP_PROBES = [
     ("mission_control", os.environ.get("MC_URL", "http://127.0.0.1:8080/")),
 ]
 ROUTER_URL = "http://127.0.0.1:8086/healthz"
-WHISPER_URL =os.environ.get("WHISPER_HEALTH_URL", "http://127.0.0.1:8090/health")
+WHISPER_URL = os.environ.get("WHISPER_HEALTH_URL", "http://127.0.0.1:8090/health")
 
 TIMESCALE_CONTAINER = os.environ.get("TIMESCALE_CONTAINER", "mushy-timescale-1")
 

@@ -49,7 +49,7 @@ src/farm-agent/.venv/bin/python scripts/farm-watchdog/farm_watchdog.py
 src/farm-agent/.venv/bin/python scripts/farm-watchdog/farm_watchdog.py --json
 ```
 
-Exit codes: `0` all ok, `1` something BROKEN, `2` something UNKNOWN.
+Exit codes: `0` all ok, `1` something BROKEN, `2` something UNKNOWN, `3` only DEGRADED.
 
 Tests (pure verdict logic, no farm needed):
 

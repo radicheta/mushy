@@ -115,18 +115,18 @@ def check_signal_router(status, body, now_ms) -> dict:
     if status == 503:
         why = []
         poll = data.get("last_poll_ok_ms")
-        if poll is None:
+        if not isinstance(poll, (int, float)):
             why.append("never polled OK")
         elif now_ms - poll > 5 * 60_000:
             why.append(f"last good poll {int((now_ms - poll) / 60_000)}min ago")
         farm = data.get("oldest_farm_ready_ms")
-        if farm is not None:
+        if isinstance(farm, (int, float)):
             why.append(f"farm envelope unread for {int((now_ms - farm) / 60_000)}min")
         return verdict(name, BROKEN, "unhealthy: " + ("; ".join(why) or "reported 503"))
     if status != 200:
         return verdict(name, BROKEN, f"HTTP {status}, expected 200")
     oldest = data.get("oldest_pending_relay_ms")
-    if oldest is not None and now_ms - oldest > 3_600_000:
+    if isinstance(oldest, (int, float)) and now_ms - oldest > 3_600_000:
         return verdict(
             name, DEGRADED,
             f"assistant replies undelivered for {int((now_ms - oldest) / 3_600_000)}h "
@@ -392,8 +392,12 @@ def notification_payload(summary: dict, reason: str, recovered_from: dict) -> di
         }
 
     broken = summary["broken"]
-    n = len(broken) or len(summary["unknown"])
-    word = "broken" if broken else "unreadable"
+    if broken:
+        n, word = len(broken), "broken"
+    elif summary["unknown"]:
+        n, word = len(summary["unknown"]), "unreadable"
+    else:
+        n, word = len(summary["degraded"]), "degraded"
     still = "still " if reason == "reminder" else ""
     return {
         "title": f"mushy: {still}{n} capability(ies) {word}",

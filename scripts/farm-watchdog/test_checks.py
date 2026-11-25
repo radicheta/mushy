@@ -466,3 +466,34 @@ class TestSignalRouter:
         assert s["state"] == checks.DEGRADED
         assert "DEGRADED x: slow" in checks.alert_text(s)
         assert checks.failing(s) == {"x": checks.DEGRADED}
+
+
+class TestDegradedOnlyNotification:
+    """BONE-43 review: a DEGRADED-only run once produced the title
+    "0 capability(ies) unreadable"."""
+
+    def test_payload_title_names_degraded(self):
+        s = _summary(router=checks.DEGRADED)
+        p = checks.notification_payload(s, "entered", {})
+        assert p["title"] == "mushy: 1 capability(ies) degraded"
+        assert p["priority"] == "default"
+        assert "DEGRADED router" in p["body"]
+
+    def test_enters_once_and_recovers(self):
+        s = _summary(router=checks.DEGRADED)
+        d = checks.decide_notification(s, _prior({}), now=2000.0)
+        assert (d["notify"], d["reason"]) == (True, "entered")
+        d2 = checks.decide_notification(s, {"failures": d["state"]["failures"],
+                                            "notified_at": 2000.0}, now=2900.0)
+        assert d2["notify"] is False
+        d3 = checks.decide_notification(_summary(router=checks.OK),
+                                        {"failures": d["state"]["failures"],
+                                         "notified_at": 2000.0}, now=3000.0)
+        assert d3["reason"] == "recovered"
+
+
+def test_router_non_numeric_fields_never_raise():
+    body = _router_body(last_poll_ok_ms="x", oldest_farm_ready_ms="y",
+                        oldest_pending_relay_ms="z")
+    assert checks.check_signal_router(503, body, NOW_MS)["state"] == checks.BROKEN
+    assert checks.check_signal_router(200, body, NOW_MS)["state"] == checks.OK
