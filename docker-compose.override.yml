@@ -66,6 +66,55 @@ services:
     networks:
       - signal-net
 
+  # 2026-11-24 BONE-43: signal-router is the SINGLE reader of signal-cli
+  # /v1/receive. It stores every envelope, routes it (farm queue / relay), and
+  # serves the farm side a /v1/receive-compatible API at signal-router:8080.
+  # ROUTER_MODE=shadow (default): every envelope goes to the farm queue and no
+  # relay/forward delivery happens; the would-be decision is logged. Flip to
+  # live via ROUTER_MODE=live in repo-root .env. Secrets (TOKEN_ROUTER,
+  # SANTI_SIGNAL, SIGNAL_SENDER, SIGNAL_RECIPIENT) come from root .env by name.
+  signal-router:
+    # Absolute path: the router lives in the reply-relay checkout, not this repo.
+    build:
+      context: /home/shared/opt/devops/reply-relay
+      dockerfile: signal_router/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - signal-cli
+    environment:
+      - ROUTER_DB=/var/lib/signal-router/router.db
+      - ROUTER_BIND=0.0.0.0:8080
+      - SIGNAL_CLI_URL=http://signal-cli:8080
+      - BOT_NUMBER=${SIGNAL_SENDER}
+      - ROUTER_MODE=${ROUTER_MODE:-shadow}
+      - ROUTER_POLL_SEC=${ROUTER_POLL_SEC:-5}
+      - ROUTER_WINDOW_SEC=${ROUTER_WINDOW_SEC:-1800}
+      # The router drops empty entries, so an unset SIGNAL_ADDITIONAL_SENDERS is safe.
+      - FARM_SENDERS=${SIGNAL_SENDER},${SIGNAL_RECIPIENT},${SIGNAL_ADDITIONAL_SENDERS}
+      # alerter-py's farm gate; shared signal-net network resolves the name.
+      - FARM_GATE_URL=http://alerter-py:8090/gate/classify
+      - RELAY_URL=http://10.66.0.1:8787
+      - TOKEN_ROUTER=${TOKEN_ROUTER}
+      - SANTI_SIGNAL=${SANTI_SIGNAL}
+    # Named volume, NOT a bind mount: the image runs as uid 10001 and its
+    # Dockerfile chowns /var/lib/signal-router; a named volume inherits that.
+    volumes:
+      - signal-router-data:/var/lib/signal-router
+    # 127.0.0.1 only, same as signal-cli's 8085.
+    ports:
+      - "127.0.0.1:8086:8080"
+    # signal-net: reach signal-cli and alerter-py. default: the route to the
+    # relay at 10.66.0.1:8787 (probed 2026-11-24: a plain `docker run` on the default bridge gets 403 from /queue/santi = reachable, so no extra route or network_mode is needed).
+    networks:
+      - signal-net
+      - default
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
   # alerter: mushy-alerter Signal notification agent
   # Reaches bridge via host.docker.internal:8081 (extra_hosts, no compose network needed).
   # Reaches signal-cli via signal-net internal compose network at signal-cli:8080.
@@ -74,6 +123,12 @@ services:
       context: ./src/agents/alerter
       dockerfile: Dockerfile
     restart: unless-stopped
+    # 2026-11-24 BONE-43: legacy profile. This Node alerter is a second
+    # /v1/receive reader, and signal-router is now the only reader of signal-cli
+    # (two readers steal each other's envelopes). Never start it alongside the
+    # router: `docker compose --profile legacy up alerter` is the rollback path
+    # only, after stopping signal-router.
+    profiles: ["legacy"]
     depends_on:
       - signal-cli
     extra_hosts:
@@ -202,6 +257,9 @@ services:
       context: ./src/farm-agent
       dockerfile: Dockerfile
     restart: unless-stopped
+    # 2026-11-24 BONE-43: reads Signal via signal-router:8080.
+    depends_on:
+      - signal-router
     # MUSHY-41: host.docker.internal must resolve or BOTH the whisper call
     # (WHISPER_URL below) and the Phase 63 chamber WS (BRIDGE_WS_URL, whose
     # code default is ws://host.docker.internal:8081) fail. The Node alerter
@@ -232,7 +290,6 @@ services:
       - ALERT_PI_OFFLINE_MIN=${ALERT_PI_OFFLINE_MIN:-5}
       - ALERT_SENSOR_OFFLINE_MIN=${ALERT_SENSOR_OFFLINE_MIN:-1440}
       - ALERT_HEARTBEAT_HOUR=${ALERT_HEARTBEAT_HOUR:-8}
-      - ALERT_RECEIVE_POLL_SEC=${ALERT_RECEIVE_POLL_SEC:-30}
       - ALERT_MAX_SENDS_PER_HOUR=${ALERT_MAX_SENDS_PER_HOUR:-20}
       # Cutover parity (2026-08-17): these were absent here, so on a Node->Python
       # swap the port would fall back to its own code defaults. All but one
@@ -259,7 +316,14 @@ services:
       - ALERT_SCD41_ENABLED=${ALERT_SCD41_ENABLED:-true}
       # Internal compose network name -- signal-cli is deliberately NOT published
       # to the host (D-13), so this must resolve via signal-net.
-      - SIGNAL_API_URL=${SIGNAL_API_URL:-http://signal-cli:8080}
+      # 2026-11-24 BONE-43: literal, NOT ${SIGNAL_API_URL}. alerter-py reads Signal
+      # through signal-router now (the single /v1/receive reader). The bridge reads
+      # ${SIGNAL_API_URL} with a different default (localhost:8085), so a value set
+      # in .env for the bridge must not leak in here.
+      - SIGNAL_API_URL=http://signal-router:8080
+      # 2026-11-24 BONE-43: router reads are cheap local-DB reads; 10 s keeps the
+      # latency added by the extra hop <= 10 s (was 30 s against signal-cli).
+      - ALERT_RECEIVE_POLL_SEC=10
       # Phase 63 chamber alerter. The code default is the same, but relying on a
       # code default for the farmer's alert transport is how the extra_hosts gap
       # went unnoticed (MUSHY-41).
@@ -314,3 +378,5 @@ networks:
 
 volumes:
   signal-cli-data:
+  # 2026-11-24 BONE-43: router SQLite (envelopes, routes, pending relay).
+  signal-router-data:
