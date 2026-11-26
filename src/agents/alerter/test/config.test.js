@@ -34,7 +34,7 @@ describe('config.load', () => {
     expect(cfg.receivePollSec).toBe(30);
     expect(cfg.maxSendsPerHour).toBe(20);
     expect(cfg.timezone).toBe('America/Toronto');
-    expect(cfg.dashboardUrl).toBe('http://elder-plops-ts:8081/farmer');
+    expect(cfg.dashboardUrl).toBe('http://10.66.0.12:8080/farmer');
     expect(cfg.logLevel).toBe('info');
   });
 

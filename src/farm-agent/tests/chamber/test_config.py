@@ -35,7 +35,7 @@ def test_not_yet_ported_knobs_have_config_js_defaults(chamber_config):
     assert cfg.mode_stale_min == 5              # config.js:172
     assert cfg.mode_boot_grace_ms == 60_000     # config.js:173 (SEC x 1000)
     assert cfg.receive_poll_sec == 30           # config.js:174
-    assert cfg.dashboard_url == "http://elder-plops-ts:8081/farmer"      # config.js:177
+    assert cfg.dashboard_url == "http://10.66.0.12:8080/farmer"      # config.js:177
     assert cfg.bridge_ws_url == "ws://host.docker.internal:8081"          # config.js:130
     assert cfg.bridge_health_url == "http://host.docker.internal:8081/health"  # config.js:131
 
