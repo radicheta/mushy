@@ -114,9 +114,10 @@ fc_controller:
     # midpoint, so the chamber settles ~midpoint (feather-up vs passive-drying-down).
     # 2026-06-27: farmer lowered RH target 0.96→0.90; band [0.945,0.975]→[0.885,0.915]
     # (width 0.03 preserved). Was live on fc1/prod runtime overlay first; forward-ported here.
-    modes.fruiting.target_humidity: 0.90
-    modes.fruiting.band_low: 0.885
-    modes.fruiting.band_high: 0.915
+    # 2026-11-26: synced to the live 0.95 band [0.935,0.965] set by param on fc1 (MUSHY-185).
+    modes.fruiting.target_humidity: 0.95
+    modes.fruiting.band_low: 0.935
+    modes.fruiting.band_high: 0.965
     modes.fruiting.defend_side: both
     modes.fruiting.t_target: .nan
     # Pinning v0 — D-06 — passive only; defends floor 0.90 only, ceiling 0.99 silent (D-07)
