@@ -76,8 +76,8 @@ and the repo `fc_config.yaml` matches the live 0.95 / 0.935 / 0.965 band (`52868
 
 **Live config now in git (`2778e22f`):** signal-cli `/tmp` on tmpfs (about 20 GB/h of
 JNI unpacks kept off md0, live since 2026-11-15) and alerter-py `host.docker.internal`
-pinned to 172.17.0.1 (Docker 29 `host-gateway` writes "invalid IP" on recreate). No
-ticket yet for either; see the 2026-11-26 triage notes.
+pinned to 172.17.0.1 (Docker 29 `host-gateway` writes "invalid IP" on recreate).
+Tickets: MUSHY-198 (tmpfs, Done) and MUSHY-199 (permanent daemon.json fix, Backlog).
 
 ## Current State (2026-08-17, historical)
 
