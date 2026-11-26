@@ -42,8 +42,8 @@ everything from then until now lives only in tickets and git. For status, read P
 **Dormant: 999.33, the digital twin and steady-hold control arc.** Last commit
 2026-09-03 (MUSHY-154, Irma). About 26 tickets stay open in Backlog (56, 61-63,
 65, 67-72, 74, 114, 125, 135, 137, 138, 146-149, 151-155). Fruiting now holds a
-plain band centred on 95% (MUSHY-185, set live 2026-11-11). Whether to keep those
-tickets under one parked epic or cancel them is an open decision for Santi.
+plain band centred on 95% (MUSHY-185, set live 2026-11-11). Its open tickets
+are parked under MUSHY-197 (created 2026-11-26), which says when to pick them back up.
 MUSHY-138 carries a standing "do not push" (see project memory).
 
 **Landed since 2026-08-30 (main):**
