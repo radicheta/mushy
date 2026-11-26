@@ -55,6 +55,15 @@ services:
     restart: unless-stopped
     environment:
       - MODE=normal
+    # 2026-11-15: every signal-cli run (one per /v1/receive poll, ~100/h)
+    # unpacks the ~167 MB libsignal JNI into /tmp and deletes it on exit --
+    # ~20 GB/h of writes to md0 (docker root). MODE=native does the same.
+    # Keep /tmp in RAM. Runs that crash leave their copy behind until the
+    # container is recreated; 1g holds the live copy plus a few of those.
+    # exec is required: docker's tmpfs default is noexec, and the JNI .so is
+    # loaded from /tmp, so without it every receive returns HTTP 400.
+    tmpfs:
+      - /tmp:size=1g,exec
     # Phase 33 D-09: bind to host loopback so the bridge (network_mode: host)
     # can reach signal-cli for /heartbeat-alert dispatch. The alerter still
     # reaches it on the signal-net compose network at signal-cli:8080.
@@ -207,7 +216,7 @@ services:
     # code default is ws://host.docker.internal:8081) fail. The Node alerter
     # has carried this since Phase 25; the port was missing it.
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:172.17.0.1"  # host-gateway resolves to "invalid IP" on Docker 29.1 (2026-11-26)
     env_file:
       # 2026-06-15: simple STRING form for compose v2.40 -- the object form
       # (`- path: ... required: false`) parses to env_file:None silently on
