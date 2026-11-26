@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: none
 milestone_name: no numbered milestone; work runs ticket by ticket in Plane (MUSHY-*)
 status: ticket-driven
-last_updated: "2026-11-25T23:30:00.000Z"
-last_activity: 2026-11-25 -- Plane triage of all 87 open MUSHY tickets; 999.33 marked dormant (no commits since 2026-09-03)
+last_updated: "2026-11-26T23:00:00.000Z"
+last_activity: 2026-11-26 -- follow-up triage: states cleaned (43, 85, 168 to Backlog), live compose edits committed; 2026-11-25 full triage of all 87 open tickets
 # 999.33 (digital twin / steady hold) was the "current milestone" here from
 # 2026-07-27 until this update. Its last commit is 2026-09-03 (MUSHY-154);
 # fruiting has run on a plain 95% band since 2026-11-11 (MUSHY-185).
@@ -33,7 +33,7 @@ prior_milestone_progress:
 > the phase-level paper trail is fine still applies to everything below the
 > current-state section.
 
-## Current State (2026-11-25)
+## Current State (2026-11-26)
 
 **No numbered milestone is active.** Since about 2026-09 the work has run ticket by
 ticket in Plane. This file and ROADMAP.md stopped being updated on 2026-08-30;
@@ -50,7 +50,7 @@ MUSHY-138 carries a standing "do not push" (see project memory).
 
 - MUSHY-150: chamber model structure chosen by held-out replay (closed 2026-09-03).
 - MUSHY-157 / 159: alerts only for actionable outages, and a controller restart
-  detector (deployed 2026-09-06; 159 still has no live-fire).
+  detector (deployed 2026-09-06; 159 closed 2026-11-26).
 - MUSHY-162: gate / extractor fixes after the Anthropic credit outages (still open).
 - MUSHY-168 / 170: FC-2 weather-driven sprinkler software, plus the bridge DDS peer
   list in the repo. FC-2 runs in sim mode; the hardware is MUSHY-172.
@@ -61,15 +61,23 @@ MUSHY-138 carries a standing "do not push" (see project memory).
 
 **Unmerged branches (2026-11-25):** `mushy-171-manual-button` (3 ahead),
 `mushy-175-inoc-commit` (2), `mushy-178` (2), `bone-43-signal-router` (6, built
-not deployed). `mushy-179-*` and `mushy-182-*` are merged and can be deleted.
+not deployed). `mushy-179-*` and `mushy-182-*` are deleted. `origin/fc1/prod-rollback-2026-08-29`
+is still on the remote.
 
 **Top of the queue (after the 2026-11-25 triage):** MUSHY-35 (rotate the leaked
 WiFi PSK and OpenVPN key), MUSHY-175 (inoc sessions reach farmOS whole; children
 161, 165, 166), MUSHY-173/174 (SCD41 drops off I2C; flapping pages),
-MUSHY-167 (confirmed harvests save to farmOS), MUSHY-168 (blocked by 172).
+MUSHY-167 (confirmed harvests save to farmOS). MUSHY-168 went back to Backlog on
+2026-11-26: its software is done, and the rest is blocked by the hardware ticket 172.
 
-**Drift to fix at the next fc1 deploy:** the repo `fc_config.yaml` still has
-fruiting 0.90 / 0.885 / 0.915; live is 0.95 / 0.935 / 0.965 (MUSHY-185).
+**State hygiene (2026-11-26).** Todo now holds only work that is next: 35 and 189.
+MUSHY-43 and 85 went back to Backlog after months untouched in Todo. MUSHY-185 is closed,
+and the repo `fc_config.yaml` matches the live 0.95 / 0.935 / 0.965 band (`52868513`).
+
+**Live config now in git (`2778e22f`):** signal-cli `/tmp` on tmpfs (about 20 GB/h of
+JNI unpacks kept off md0, live since 2026-11-15) and alerter-py `host.docker.internal`
+pinned to 172.17.0.1 (Docker 29 `host-gateway` writes "invalid IP" on recreate). No
+ticket yet for either; see the 2026-11-26 triage notes.
 
 ## Current State (2026-08-17, historical)
 
