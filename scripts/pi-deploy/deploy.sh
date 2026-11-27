@@ -26,6 +26,10 @@ echo "=== Deploying fc_core to ${PI_HOST} (branch: ${BRANCH}) ==="
 # restarted here, deliberately: restarting fc-system-sync is what would run
 # netplan generate and wpa_cli reconfigure on the box whose only link is wifi.
 #
+# needrestart-fc-core.conf rides the same loop into /etc/needrestart/conf.d/:
+# without it, nightly unattended-upgrades restart fc-core and page the farmer
+# (MUSHY-183). It is read at the next apt run; nothing to reload.
+#
 # Units are read from origin/${BRANCH}, NOT from the local working tree: step 1
 # deploys that branch, and a checkout sitting on main would otherwise install
 # main's units next to fc1/prod's code -- the same "reports one thing, does
@@ -36,12 +40,16 @@ git -C "${REPO_ROOT}" fetch -q origin
 UNITS_CHANGED=0
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
-for unit in fc-core.service fc-update.service fc-system-sync.service; do
+for unit in fc-core.service fc-update.service fc-system-sync.service needrestart-fc-core.conf; do
   if ! git -C "${REPO_ROOT}" show "origin/${BRANCH}:scripts/pi-deploy/${unit}" > "${STAGE}/${unit}" 2>/dev/null; then
     echo "  ${unit}: not present on origin/${BRANCH} -- skipping"
     continue
   fi
-  live=$(ssh "${PI_USER}@${PI_HOST}" "cat /etc/systemd/system/${unit} 2>/dev/null" || true)
+  case "${unit}" in
+    *.conf) dest="/etc/needrestart/conf.d/${unit}" ;;
+    *)      dest="/etc/systemd/system/${unit}" ;;
+  esac
+  live=$(ssh "${PI_USER}@${PI_HOST}" "cat ${dest} 2>/dev/null" || true)
   if [ "${live}" = "$(cat "${STAGE}/${unit}")" ]; then
     echo "  ${unit}: in sync"
     continue
@@ -54,10 +62,10 @@ for unit in fc-core.service fc-update.service fc-system-sync.service; do
   scp -q "${STAGE}/${unit}" "${PI_USER}@${PI_HOST}:/tmp/${unit}"
   ssh "${PI_USER}@${PI_HOST}" "
     set -e
-    if [ -f /etc/systemd/system/${unit} ]; then
-      sudo cp -a /etc/systemd/system/${unit} /root/${unit}.bak-\$(date +%Y%m%d-%H%M%S)
+    if [ -f ${dest} ]; then
+      sudo cp -a ${dest} /root/${unit}.bak-\$(date +%Y%m%d-%H%M%S)
     fi
-    sudo install -m 644 -o root -g root /tmp/${unit} /etc/systemd/system/${unit}
+    sudo install -m 644 -o root -g root /tmp/${unit} ${dest}
     rm -f /tmp/${unit}
   "
   UNITS_CHANGED=1
