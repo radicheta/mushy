@@ -398,3 +398,102 @@ class TestNotificationPayload:
             _summary(whisper=checks.OK), "recovered", {"whisper": checks.BROKEN})
         assert "whisper" in p["body"]
         assert p["priority"] != "high"
+
+
+# ---------------------------------------------------------------------------
+# BONE-43: the Signal inbox router is the single inbox reader
+# ---------------------------------------------------------------------------
+
+import json  # noqa: E402
+
+NOW_MS = 1_800_000_000_000
+MIN = 60_000
+HOUR = 3_600_000
+
+
+def _router_body(**over):
+    body = {"mode": "live", "last_poll_ok_ms": NOW_MS - MIN,
+            "oldest_farm_ready_ms": None, "pending_relay": 0,
+            "pending_forward": 0, "oldest_pending_relay_ms": None}
+    body.update(over)
+    return json.dumps(body)
+
+
+class TestSignalRouter:
+    """BONE-43: the router is the ONLY reader of the Signal inbox. If it is
+    down or stuck the whole farm is deaf, while every container still looks
+    healthy. /healthz says 503 when it stops polling or farm envelopes rot."""
+
+    def test_router_ok(self):
+        r = checks.check_signal_router(200, _router_body(mode="shadow"), NOW_MS)
+        assert r["state"] == checks.OK
+        assert r["check"] == "signal-router"
+        assert "shadow" in r["detail"]
+
+    def test_router_503_broken_names_stale_poll(self):
+        body = _router_body(last_poll_ok_ms=NOW_MS - 20 * MIN)
+        r = checks.check_signal_router(503, body, NOW_MS)
+        assert r["state"] == checks.BROKEN
+        assert "poll" in r["detail"]
+
+    def test_router_503_broken_names_old_farm_envelope(self):
+        body = _router_body(oldest_farm_ready_ms=NOW_MS - 30 * MIN)
+        r = checks.check_signal_router(503, body, NOW_MS)
+        assert r["state"] == checks.BROKEN
+        assert "farm" in r["detail"]
+
+    def test_router_unreachable_broken(self):
+        r = checks.check_signal_router(None, None, NOW_MS)
+        assert r["state"] == checks.BROKEN
+        assert "no response" in r["detail"]
+
+    def test_router_non_json_broken(self):
+        assert checks.check_signal_router(200, "<html>", NOW_MS)["state"] == checks.BROKEN
+        assert checks.check_signal_router(200, None, NOW_MS)["state"] == checks.BROKEN
+
+    def test_router_pending_relay_over_1h_degraded(self):
+        body = _router_body(pending_relay=2, oldest_pending_relay_ms=NOW_MS - 3 * HOUR)
+        r = checks.check_signal_router(200, body, NOW_MS)
+        assert r["state"] == checks.DEGRADED
+        assert "3h" in r["detail"]
+
+    def test_router_pending_relay_under_1h_ok(self):
+        body = _router_body(pending_relay=1, oldest_pending_relay_ms=NOW_MS - 10 * MIN)
+        assert checks.check_signal_router(200, body, NOW_MS)["state"] == checks.OK
+
+    def test_degraded_is_surfaced_not_ok(self):
+        s = checks.summarise([checks.verdict("x", checks.DEGRADED, "slow")])
+        assert s["state"] == checks.DEGRADED
+        assert "DEGRADED x: slow" in checks.alert_text(s)
+        assert checks.failing(s) == {"x": checks.DEGRADED}
+
+
+class TestDegradedOnlyNotification:
+    """BONE-43 review: a DEGRADED-only run once produced the title
+    "0 capability(ies) unreadable"."""
+
+    def test_payload_title_names_degraded(self):
+        s = _summary(router=checks.DEGRADED)
+        p = checks.notification_payload(s, "entered", {})
+        assert p["title"] == "mushy: 1 capability(ies) degraded"
+        assert p["priority"] == "default"
+        assert "DEGRADED router" in p["body"]
+
+    def test_enters_once_and_recovers(self):
+        s = _summary(router=checks.DEGRADED)
+        d = checks.decide_notification(s, _prior({}), now=2000.0)
+        assert (d["notify"], d["reason"]) == (True, "entered")
+        d2 = checks.decide_notification(s, {"failures": d["state"]["failures"],
+                                            "notified_at": 2000.0}, now=2900.0)
+        assert d2["notify"] is False
+        d3 = checks.decide_notification(_summary(router=checks.OK),
+                                        {"failures": d["state"]["failures"],
+                                         "notified_at": 2000.0}, now=3000.0)
+        assert d3["reason"] == "recovered"
+
+
+def test_router_non_numeric_fields_never_raise():
+    body = _router_body(last_poll_ok_ms="x", oldest_farm_ready_ms="y",
+                        oldest_pending_relay_ms="z")
+    assert checks.check_signal_router(503, body, NOW_MS)["state"] == checks.BROKEN
+    assert checks.check_signal_router(200, body, NOW_MS)["state"] == checks.OK

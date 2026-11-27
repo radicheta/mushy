@@ -48,12 +48,14 @@ from farm_agent.farmos.client import create_farmos_client
 from farm_agent.farmos.commit_watchdog import commit_watchdog_loop
 from farm_agent.gate import create_event_gate
 from farm_agent.gate.classifier import create_haiku_classifier
+from farm_agent.gate.http_classify import claim_or_classify, start_classify_server
 from farm_agent.extraction.extractor import create_extractor
 from farm_agent.extraction.outbound import create_outbound_dispatcher
 from farm_agent.extraction.pipeline import create_extraction_pipeline
 from farm_agent.extraction import preview_builder as extraction_preview_builder
 from farm_agent.chamber.config import load as load_chamber_config
 from farm_agent.chamber.service import ChamberService, make_composite_dispatch
+from farm_agent.chamber.snooze import parse_snooze_command
 
 log = logging.getLogger(__name__)
 
@@ -201,6 +203,23 @@ async def main() -> None:
     receive_loop = ReceiveLoop(signal_client, dispatch=chamber_dispatch, config=config)
     await receive_loop.start()
 
+    # BONE-43: read-only POST /gate/classify for the Signal inbox router. A bind
+    # failure must not take capture down: the router treats an unreachable gate
+    # as farm, which is today's behavior.
+    async def _gate_http_handler(body):
+        return await claim_or_classify(
+            body, gate=gate, pool=pool, now_ms=int(time.time() * 1000),
+            parse_snooze=parse_snooze_command,
+        )
+
+    try:
+        gate_http = start_classify_server(
+            asyncio.get_running_loop(), _gate_http_handler, bind=config.gate_http_bind
+        )
+    except OSError as exc:
+        log.warning("gate http server not started: %s", exc)
+        gate_http = None
+
     # Phase 63: chamber background tasks (ws reconnect + heartbeat + eval tick).
     await chamber_service.start()
 
@@ -260,6 +279,9 @@ async def main() -> None:
             await commit_watchdog_task
         except asyncio.CancelledError:
             pass
+    if gate_http is not None:
+        gate_http.shutdown()
+        gate_http.server_close()
     await anthropic_client.close()
     await http.aclose()
     await pool.close()

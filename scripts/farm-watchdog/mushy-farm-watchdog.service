@@ -18,10 +18,10 @@ EnvironmentFile=-/etc/mushy-watchdog/env
 # /var/lib/mushy-watchdog. Losing it costs one duplicate alert, never silence.
 StateDirectory=mushy-watchdog
 Environment=WATCHDOG_STATE_FILE=/var/lib/mushy-watchdog/state.json
-# Exit 1 (something BROKEN) and 2 (something UNKNOWN) are both real outcomes
+# Exit 1 (BROKEN), 2 (UNKNOWN) and 3 (only DEGRADED) are all real outcomes
 # that have already been reported by --notify, so do not spam the journal with
 # unit failures on top.
-SuccessExitStatus=0 1 2
+SuccessExitStatus=0 1 2 3
 StandardOutput=journal
 StandardError=journal
 

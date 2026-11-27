@@ -51,6 +51,8 @@ TEST_ENV = {
     "LOG_LEVEL": "INFO",
     "DRAFT_NUDGE_FRACTION": "0.8",
     "MAX_EDIT_TURNS": "3",
+    # BONE-43: boot tests must not bind the real gate port (port 0 = any free port).
+    "GATE_HTTP_BIND": "127.0.0.1:0",
 }
 
 
