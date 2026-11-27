@@ -131,7 +131,7 @@ def load(
         receive_poll_sec=_parse_int_env(env, "ALERT_RECEIVE_POLL_SEC", 30),
         # D-04: the flip. config.js:176 says America/Toronto -- deliberately NOT copied.
         timezone=env.get("TZ") or "America/Montevideo",
-        dashboard_url=env.get("DASHBOARD_URL") or "http://elder-plops-ts:8081/farmer",
+        dashboard_url=env.get("DASHBOARD_URL") or "http://10.66.0.12:8080/farmer",
         bridge_ws_url=env.get("BRIDGE_WS_URL") or "ws://host.docker.internal:8081",
         bridge_health_url=(
             env.get("BRIDGE_HEALTH_URL") or "http://host.docker.internal:8081/health"
