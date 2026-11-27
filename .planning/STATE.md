@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: none
 milestone_name: no numbered milestone; work runs ticket by ticket in Plane (MUSHY-*)
 status: ticket-driven
-last_updated: "2026-11-26T23:00:00.000Z"
-last_activity: 2026-11-26 -- follow-up triage: states cleaned (43, 85, 168 to Backlog), live compose edits committed; 2026-11-25 full triage of all 87 open tickets
+last_updated: "2026-11-27T12:30:00.000Z"
+last_activity: 2026-11-27 -- triage: nightly fc-core restarts traced to needrestart and stopped (MUSHY-183); 2026-11-26 -- follow-up triage: states cleaned (43, 85, 168 to Backlog), live compose edits committed; 2026-11-25 full triage of all 87 open tickets
 # 999.33 (digital twin / steady hold) was the "current milestone" here from
 # 2026-07-27 until this update. Its last commit is 2026-09-03 (MUSHY-154);
 # fruiting has run on a plain 95% band since 2026-11-11 (MUSHY-185).
@@ -33,7 +33,14 @@ prior_milestone_progress:
 > the phase-level paper trail is fine still applies to everything below the
 > current-state section.
 
-## Current State (2026-11-26)
+## Current State (2026-11-27)
+
+**2026-11-27 triage.** Plane unchanged except MUSHY-120 closed (side branches). The nightly
+"Controller restarted" pages (about 04:00 UYT, 11-25 to 11-27) were unattended-upgrades + needrestart
+auto-restarting `fc-core`. A needrestart override now blocks that, shipped from `scripts/pi-deploy` and
+installed on fc1 (main `e3e74369`, fc1/prod `0c62a614`, MUSHY-183). The first quiet night is unverified.
+fc1's checkout had a hand-copied `fc_config.yaml` that kept `fc-update` from syncing; it is clean now.
+BONE-43 signal router is live in shadow mode; `alerter-py` reads `/v1/receive` through it.
 
 **No numbered milestone is active.** Since about 2026-09 the work has run ticket by
 ticket in Plane. This file and ROADMAP.md stopped being updated on 2026-08-30;
