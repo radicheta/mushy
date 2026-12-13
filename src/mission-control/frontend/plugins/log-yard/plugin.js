@@ -37,16 +37,17 @@
         return t;
     });
 
-    // The spec's main chart: duty against the weather, with mode. Same shape
-    // OpenMCT's overlay plot gives a newly created one (configuration.series
-    // starts empty and fills in per composed object).
+    // The spec's main chart: duty against the weather, with mode. Series are
+    // listed up front: Open MCT adds missing ones by mutating the plot, which
+    // throws for a read-only object and leaves the plot blank.
+    var OVERVIEW_IDS = ['fc2.duty_pct_1h', 'fc2.temperature', 'fc2.humidity', 'fc2.wind', 'fc2.mode']
+        .map(function (key) { return { namespace: 'log-yard', key: key }; });
     var OVERVIEW = {
         identifier: { namespace: 'log-yard', key: 'fc2.overview' },
         name: 'FC-2 duty vs weather',
         type: 'telemetry.plot.overlay',
-        composition: ['fc2.duty_pct_1h', 'fc2.temperature', 'fc2.humidity', 'fc2.wind', 'fc2.mode']
-            .map(function (key) { return { namespace: 'log-yard', key: key }; }),
-        configuration: { series: [] }
+        composition: OVERVIEW_IDS,
+        configuration: { series: OVERVIEW_IDS.map(function (id) { return { identifier: id }; }) }
     };
 
     function findTopic(key) {
