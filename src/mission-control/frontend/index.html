@@ -26,6 +26,9 @@
   <!-- FC-2 log-yard sprinkler telemetry plugin -->
   <script src="plugins/log-yard/plugin.js"></script>
 
+  <!-- Weather station telemetry plugin -->
+  <script src="plugins/outdoor/plugin.js"></script>
+
   <script>
     var ONE_MINUTE      = 60 * 1000;
     var FIVE_MINUTES    = 5  * ONE_MINUTE;
@@ -111,6 +114,14 @@
     // ── FC-2 log yard ───────────────────────────────────────────────────────
     tryInstall(function () {
         return LogYardPlugin({
+            bridgeUrl:  'ws://'  + __mcHost + ':8081',
+            historyUrl: 'http://' + __mcHost + ':8081/history'
+        });
+    });
+
+    // ── Weather station ─────────────────────────────────────────────────────
+    tryInstall(function () {
+        return OutdoorPlugin({
             bridgeUrl:  'ws://'  + __mcHost + ':8081',
             historyUrl: 'http://' + __mcHost + ':8081/history'
         });

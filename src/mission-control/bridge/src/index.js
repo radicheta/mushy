@@ -19,6 +19,7 @@ const control_experiment = require('./control_experiment');
 const { markFc1Active, getFc1LastMsgTs, getFc1LastMsgAgeSec } = require('./fc1_liveness');
 const fc_derived = require('./fc_derived');
 const { FC2_DB_TOPICS, subscribeFc2 } = require('./fc2');
+const { OUTDOOR_DB_TOPICS, subscribeOutdoor } = require('./outdoor');
 
 // Fail fast if database password is not configured
 if (!process.env.TIMESCALE_PASSWORD) {
@@ -414,7 +415,7 @@ app.get('/farmer/summary', (req, res) => {
 // Allowlist for history endpoint topics — prevents SQL injection via topic param (T-07-04)
 const ALLOWED_TOPICS = ['fc.humidity', 'fc.temperature', 'fc.co2', 'fc.humidifier', 'fc.humidity_2', 'fc.temperature_2',
                          'fc.humidifier_duty', 'fc.humidity_target', 'fc.pid_output', 'fc.probe',
-                         'fc.vpd', 'fc.water_vapor', ...FC2_DB_TOPICS];
+                         'fc.vpd', 'fc.water_vapor', ...FC2_DB_TOPICS, ...OUTDOOR_DB_TOPICS];
 
 // History endpoint — returns downsampled time-series for OpenMCT request() (D-04)
 app.get('/history/:topic', async (req, res) => {
@@ -1201,6 +1202,7 @@ rclnodejs.init().then(async () => {
     // FC-2 outdoor sprinklers: stored as fc2.*, live frames keyed fc2.* (no FC-1 liveness).
     // Last on purpose: nothing FC-2 may delay or break FC-1 subscriptions.
     subscribeFc2(node, { insertTelemetry, broadcast, transientLocalQos });
+    subscribeOutdoor(node, { insertTelemetry, broadcast });
 
     rosReady = true;
     node.spin();

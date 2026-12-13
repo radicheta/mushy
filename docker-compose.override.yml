@@ -32,6 +32,12 @@ services:
       # `docker compose up -d --build bridge`. Source dir created by deploy.
       - ./bridge-state:/var/lib/bridge
 
+  weather-station:
+    network_mode: "host"
+    environment:
+      - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+      - CYCLONEDDS_URI=file:///opt/ws-core/cyclonedds.xml
+
   farmos-agent:
     network_mode: "host"
 

@@ -16,8 +16,13 @@ const FC2_TOPICS = [
 ];
 const FC2_DB_TOPICS = FC2_TOPICS.map(t => t.db);
 
-function subscribeFc2(node, { insertTelemetry, broadcast, transientLocalQos, now = Date.now }) {
-    for (const t of FC2_TOPICS) {
+function subscribeFc2(node, deps) {
+    subscribeTopics(node, FC2_TOPICS, 'fc2', deps);
+}
+
+// Shared with outdoor.js. tag only labels the warning.
+function subscribeTopics(node, topics, tag, { insertTelemetry, broadcast, transientLocalQos, now = Date.now }) {
+    for (const t of topics) {
         const handler = async (msg) => {
             const value = t.type === 'std_msgs/msg/Bool' ? (msg.data ? 1 : 0) : msg.data;
             const ts = now();
@@ -32,9 +37,9 @@ function subscribeFc2(node, { insertTelemetry, broadcast, transientLocalQos, now
             if (t.latched) node.createSubscription(t.type, t.ros, { qos: transientLocalQos }, handler);
             else node.createSubscription(t.type, t.ros, handler);
         } catch (e) {
-            console.warn(`[fc2] subscribe failed for ${t.ros}: ${e.message}`);
+            console.warn(`[${tag}] subscribe failed for ${t.ros}: ${e.message}`);
         }
     }
 }
 
-module.exports = { FC2_TOPICS, FC2_DB_TOPICS, subscribeFc2 };
+module.exports = { FC2_TOPICS, FC2_DB_TOPICS, subscribeFc2, subscribeTopics };

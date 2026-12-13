@@ -32,6 +32,18 @@ services:
       - /data/snapshots:/data/snapshots
       - /data/snapshots-burnt:/data/snapshots-burnt
 
+  # WS-1965 weather station (BONE-55): the display GETs http://10.68.155.50:8087/data/report
+  weather-station:
+    build:
+      context: .
+      dockerfile: src/outdoor/ws-core/Dockerfile
+    environment:
+      - ROS_DOMAIN_ID=69
+      - ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+      - WS_BIND=10.68.155.50  # LAN address only
+      - WS_PORT=8087
+    restart: unless-stopped
+
   timescale:
     image: timescale/timescaledb:latest-pg14
     restart: always
