@@ -98,12 +98,20 @@ else
 fi
 
 # fc1 — runtime_overrides.yaml + heartbeat unit drift (not in pi-deploy yet)
-ssh -o BatchMode=yes -o ConnectTimeout=10 fc1 'cat /var/lib/fc-core/runtime_overrides.yaml' \
-  > "$WORK/payload/fc1/runtime_overrides.yaml" 2>/dev/null || fail "pull fc1 runtime_overrides.yaml"
-log "  staged fc1:/var/lib/fc-core/runtime_overrides.yaml ($(stat -c%s "$WORK/payload/fc1/runtime_overrides.yaml") bytes)"
+# BONE-10: if fc1 is offline, skip it and still push the rest, but say so.
+FC1_SKIPPED=0
+if ssh -o BatchMode=yes -o ConnectTimeout=10 fc1 true 2>/dev/null; then
+  ssh -o BatchMode=yes -o ConnectTimeout=10 fc1 'cat /var/lib/fc-core/runtime_overrides.yaml' \
+    > "$WORK/payload/fc1/runtime_overrides.yaml" 2>/dev/null || fail "pull fc1 runtime_overrides.yaml"
+  log "  staged fc1:/var/lib/fc-core/runtime_overrides.yaml ($(stat -c%s "$WORK/payload/fc1/runtime_overrides.yaml") bytes)"
 
-ssh -o BatchMode=yes -o ConnectTimeout=10 fc1 'sudo -n cat /etc/systemd/system/mushy-heartbeat.service /etc/systemd/system/mushy-heartbeat.timer 2>/dev/null' \
-  > "$WORK/payload/fc1/heartbeat-systemd-units.txt" 2>/dev/null || true
+  ssh -o BatchMode=yes -o ConnectTimeout=10 fc1 'sudo -n cat /etc/systemd/system/mushy-heartbeat.service /etc/systemd/system/mushy-heartbeat.timer 2>/dev/null' \
+    > "$WORK/payload/fc1/heartbeat-systemd-units.txt" 2>/dev/null || true
+else
+  FC1_SKIPPED=1
+  echo "fc1 SKIPPED (offline) at $(date -Is): no fc1 files in this bundle" > "$WORK/payload/fc1/SKIPPED.txt"
+  log "  fc1 SKIPPED (offline): ssh fc1 unreachable, bundle has NO fc1 files"
+fi
 
 # VPS — heartbeat secret + ntfy.env (it's on the same box that's our backup
 # target, but we want them in the encrypted bundle too so a bare-VPS rebuild
@@ -158,4 +166,12 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 "$VPS_HOST" \
 PRUNED=$(wc -l < "$WORK/pruned.txt" 2>/dev/null || echo 0)
 [ "$PRUNED" -gt 0 ] && log "pruned $PRUNED snapshots older than ${RETENTION_DAYS}d"
 
-log "OK ($SIZE bytes, $STAMP)"
+if [ "$FC1_SKIPPED" = 1 ]; then
+  log "OK but PARTIAL: fc1 SKIPPED (offline) -- everything else pushed ($SIZE bytes, $STAMP)"
+  curl -sS --max-time 10 -X POST "$BRIDGE_HEARTBEAT_URL" \
+    -H 'Content-Type: application/json' \
+    -d '{"source":"backup-tierA","message":"\u26a0\ufe0f Tier A backup PARTIAL: fc1 SKIPPED (offline), everything else pushed"}' \
+    > /dev/null 2>&1 || true
+else
+  log "OK ($SIZE bytes, $STAMP)"
+fi
