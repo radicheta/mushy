@@ -64,6 +64,16 @@ class TestTheStateFileRoundTrips:
         assert len(sent) == 1
 
 
+def test_a_muted_check_never_pushes_but_others_still_do(tmp_path, sent, monkeypatch):
+    monkeypatch.setattr(fw, "MUTED_CHECKS", {"heartbeat_recent"})
+    state = tmp_path / "state.json"
+    fw.notify(summary(heartbeat_recent=checks.BROKEN), state_file=state)
+    assert sent == []
+    fw.notify(summary(heartbeat_recent=checks.BROKEN, whisper=checks.BROKEN), state_file=state)
+    assert len(sent) == 1
+    assert "heartbeat_recent" not in sent[0]["body"]
+
+
 class TestAnUndeliveredPushIsNotQuiet:
     def test_a_failed_push_is_retried_on_the_next_run(self, tmp_path, monkeypatch):
         """Otherwise a single ntfy blip buys six hours of silence."""

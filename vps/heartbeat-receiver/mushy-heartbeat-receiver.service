@@ -28,6 +28,8 @@ Environment=HEARTBEAT_DATA_DIR=/var/lib/mushy-heartbeat
 Environment=HEARTBEAT_SECRET_FILE=/etc/mushy-heartbeat/secret
 Environment=BRIDGE_URL=http://10.66.0.12:8081
 Environment=CHECK_INTERVAL_MS=30000
+# 2026-12-19: Santi turned off fc1 offline alarms. Delete this line to turn them back on.
+Environment=HEARTBEAT_MUTED_SOURCES=fc1
 
 # Phase 999.43.1: Tier 2 ntfy.sh URL lives in this optional env file
 # (NTFY_URL=https://ntfy.sh/<topic>). Leading `-` makes it optional so

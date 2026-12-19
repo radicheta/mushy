@@ -62,6 +62,8 @@ TIMESCALE_CONTAINER = os.environ.get("TIMESCALE_CONTAINER", "mushy-timescale-1")
 
 STATE_FILE = Path(os.environ.get(
     "WATCHDOG_STATE_FILE", "/var/lib/mushy-watchdog/state.json"))
+# Checks that still run and print but never push (comma-separated names).
+MUTED_CHECKS = {c.strip() for c in os.environ.get("WATCHDOG_MUTED_CHECKS", "").split(",")}
 REMINDER_S = float(os.environ.get("WATCHDOG_REMINDER_H", "6")) * 3600
 
 
@@ -282,6 +284,8 @@ def notify(summary: dict, state_file: Path = STATE_FILE) -> bool:
     15-minute cadence means 96 identical alerts a day, and a channel that buzzes
     every 15 minutes gets silenced. Correct and unmutable is still unusable.
     """
+    summary = checks.summarise(
+        [r for r in summary["checks"] if r["check"] not in MUTED_CHECKS])
     now = datetime.now(timezone.utc).timestamp()
     decision = checks.decide_notification(
         summary, load_state(state_file), now, reminder_after_s=REMINDER_S)

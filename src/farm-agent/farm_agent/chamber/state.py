@@ -417,6 +417,10 @@ def _eval_pi(nxt, config, now_ms):
     pi_cfg = _fast_fire(effective)
     entry, acts = drive_alert_type(nxt.per_type["pi"], "pi", offline, pi_fields, now_ms, pi_cfg)
     nxt.per_type["pi"] = entry
+    # ALERT_PI_ENABLED=false drops the messages, not the state: pi FIRING is what
+    # holds back the per-sensor alerts while the chamber is dark.
+    if getattr(config, "pi_enabled", True) is False:
+        return []
     return acts
 
 

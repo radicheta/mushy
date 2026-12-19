@@ -18,6 +18,9 @@ EnvironmentFile=-/etc/mushy-watchdog/env
 # /var/lib/mushy-watchdog. Losing it costs one duplicate alert, never silence.
 StateDirectory=mushy-watchdog
 Environment=WATCHDOG_STATE_FILE=/var/lib/mushy-watchdog/state.json
+# 2026-12-19 MUSHY-201: the daily heartbeat is skipped while fc1 is off, so this
+# check fails for as long as fc1 is down. Delete the line when fc1 is back.
+Environment=WATCHDOG_MUTED_CHECKS=heartbeat_recent
 # Exit 1 (BROKEN), 2 (UNKNOWN) and 3 (only DEGRADED) are all real outcomes
 # that have already been reported by --notify, so do not spam the journal with
 # unit failures on top.

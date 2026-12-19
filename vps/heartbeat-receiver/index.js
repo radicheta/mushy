@@ -38,6 +38,9 @@ const STALENESS_THRESHOLDS = {
   DEFAULT:       5 * 60 * 1000,
 };
 
+// Sources that never alert (comma-separated). Heartbeats are still recorded.
+const MUTED_SOURCES = (process.env.HEARTBEAT_MUTED_SOURCES || '').split(',').map(s => s.trim()).filter(Boolean);
+
 // Alert backoff: 1m → 5m → 15m → 60m, then stays at 60m
 const BACKOFF_SCHEDULE_MS = [60_000, 300_000, 900_000, 3_600_000];
 
@@ -243,6 +246,7 @@ async function dispatchAlertTier2(source, message) {
 async function checkStaleness() {
   const now = Date.now();
   for (const [source, state] of Object.entries(lastSeen)) {
+    if (MUTED_SOURCES.includes(source)) continue;
     const threshold = STALENESS_THRESHOLDS[source] || STALENESS_THRESHOLDS.DEFAULT;
     const age = now - state.ts;
     if (age <= threshold) continue;
@@ -283,6 +287,7 @@ function main() {
 
   setInterval(checkStaleness, CHECK_INTERVAL_MS);
   log('info', `staleness checker every ${CHECK_INTERVAL_MS}ms; thresholds=${JSON.stringify(STALENESS_THRESHOLDS)}; backoff=${JSON.stringify(BACKOFF_SCHEDULE_MS)}`);
+  log('info', `muted sources: ${MUTED_SOURCES.join(', ') || 'none'}`);
   log('info', `Tier 1 alert path: ${BRIDGE_URL}/heartbeat-alert`);
   log('info', `Tier 2 alert path: ${NTFY_URL ? 'ntfy ' + NTFY_URL.replace(/\/[^/]+$/, '/<redacted>') : 'NOT CONFIGURED (NTFY_URL unset — will log only)'}`);
 }

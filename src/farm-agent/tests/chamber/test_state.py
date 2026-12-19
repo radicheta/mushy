@@ -848,3 +848,27 @@ def test_a_missing_or_junk_uptime_field_is_ignored(chamber_config):
     )
     assert a1 == [] and a2 == []
     assert st.controller_uptime_sec is None
+
+
+def test_pi_disabled_is_silent_but_still_holds_back_sensor_alerts(chamber_config):
+    """ALERT_PI_ENABLED=false: no offline page, no recovery, and the dark chamber
+    must not start paging about its sensors instead."""
+    cfg = _cfg(chamber_config, ALERT_PI_ENABLED="false")
+    st = _healthy_pi(state.initial_state(0), 0)
+    two_days = 2 * 86_400_000
+    sent = []
+    for now in (3_600_000, two_days, two_days + 7_200_000):
+        st, acts = state.transition(st, {"type": "tick"}, now, cfg)
+        sent += acts
+        assert st.per_type["pi"].state == "FIRING"
+    back = two_days + 7_230_000
+    for i in range(6):
+        st, acts = state.transition(
+            st,
+            {"type": "pi_liveness", "ws_connected": True, "ros_connected": True,
+             "fc1_last_msg_ts": back + i * 1000},
+            back + i * 1000, cfg,
+        )
+        sent += acts
+    assert st.per_type["pi"].state == "OK"
+    assert sent == []
