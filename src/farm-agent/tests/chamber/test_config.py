@@ -30,6 +30,7 @@ def test_not_yet_ported_knobs_have_config_js_defaults(chamber_config):
     assert cfg.critical_cooldown_min == 60      # config.js:152
     assert cfg.sht30_enabled is True            # config.js:161
     assert cfg.scd41_enabled is True            # config.js:162
+    assert cfg.pi_enabled is True
     assert cfg.sensor_flap_min_sec == 60        # config.js:168
     assert cfg.humidifier_stuck_min == 30       # config.js:169
     assert cfg.mode_stale_min == 5              # config.js:172

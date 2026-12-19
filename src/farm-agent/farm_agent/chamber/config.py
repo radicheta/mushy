@@ -86,6 +86,8 @@ class ChamberConfig:
     dashboard_url: str
     bridge_ws_url: str
     bridge_health_url: str
+    # Mutes "Pi offline" sends only; the FSM still tracks the outage.
+    pi_enabled: bool = True
 
 
 def load(
@@ -125,6 +127,7 @@ def load(
         # Tier D
         sht30_enabled=_parse_bool_env(env, "ALERT_SHT30_ENABLED"),
         scd41_enabled=_parse_bool_env(env, "ALERT_SCD41_ENABLED"),
+        pi_enabled=_parse_bool_env(env, "ALERT_PI_ENABLED"),
         sensor_flap_min_sec=_parse_int_env(env, "ALERT_SENSOR_FLAP_MIN_SEC", 60),
         mode_stale_min=_parse_int_env(env, "ALERT_MODE_STALE_MIN", 5),
         mode_boot_grace_ms=_parse_int_env(env, "ALERT_MODE_BOOT_GRACE_SEC", 60) * 1000,

@@ -334,8 +334,13 @@ services:
       - ALERT_SENSOR_FLAP_MIN_SEC=${ALERT_SENSOR_FLAP_MIN_SEC:-60}
       # 999.42 per-sensor enable flags. Omitting these caused hourly false-alarm
       # spam to the farmer group on 2026-05-12; only the literal "false" disables.
-      - ALERT_SHT30_ENABLED=${ALERT_SHT30_ENABLED:-true}
-      - ALERT_SCD41_ENABLED=${ALERT_SCD41_ENABLED:-true}
+      # 2026-12-19 MUSHY-201: Santi turned off the fc1 offline and sensor-offline
+      # alarms. When fc1 is back, set these three to true, and drop
+      # HEARTBEAT_MUTED_SOURCES (vps/heartbeat-receiver) and WATCHDOG_MUTED_CHECKS
+      # (scripts/farm-watchdog).
+      - ALERT_SHT30_ENABLED=false
+      - ALERT_SCD41_ENABLED=false
+      - ALERT_PI_ENABLED=false
       # Internal compose network name -- signal-cli is deliberately NOT published
       # to the host (D-13), so this must resolve via signal-net.
       # 2026-11-24 BONE-43: alerter-py reads Signal through signal-router (the
