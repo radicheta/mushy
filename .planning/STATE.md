@@ -42,8 +42,12 @@ been through a real Signal conversation yet, so both tickets are open.
 - **fc1 is down** (MUSHY-201, urgent): no T/RH/CO2 since 2026-12-07, both sensors believed dead, humidifier
   on a manual timer. Next: a working SHT30. Its offline alarms are muted; the farm-watchdog half of
   the mute still needs Santi's sudo to install.
-- MUSHY-160 (high): whisper was unreachable about 2026-12-11 to 12-20, cause not investigated.
-- Waiting on Santi: close MUSHY-200? cancel MUSHY-140? MUSHY-35 needs a GitHub Support purge of `refs/pull/*`.
+- MUSHY-160: the 2026-12-11 to 12-20 whisper outage was a manual `docker stop` (VRAM for a game), never undone.
+  `whisper-guard` (user timer on elder-plops) now starts or restarts it. Its lost-GPU branch is unseen on a real loss.
+- MUSHY-167: a confirmed harvest saves with or without a block, and no batch id is asked for. Deployed 2026-12-24,
+  not yet seen on a real harvest. About 20 harvest reports since late May never reached farmOS; backfill not started.
+- MUSHY-201: the SHT30 tested on 12-18 was the original. Next is a NEW one; the 3B+'s I2C port is not cleared.
+- MUSHY-200 closed, MUSHY-140 cancelled. MUSHY-35: Santi will rotate the `mossrock-lab` password at AP power-on.
 - Corrections to saved entries land in `signal_draft_event` (`post_save_correction`); nothing alerts on them.
 
 ## State on 2026-11-27
