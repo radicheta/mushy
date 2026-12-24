@@ -1,0 +1,9 @@
+[Unit]
+Description=Check whisper every 5 min (MUSHY-160)
+
+[Timer]
+OnStartupSec=5min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
