@@ -416,6 +416,7 @@ def create_capture_pipeline(
                 "quote_author_e164": quote_author,
                 "degraded": degraded,
                 "message_type": message_type,
+                "gate_allow_extract": gate_allow_extract,
             }
 
             if dispatch_result is not None:

@@ -86,8 +86,9 @@ async def test_gate_denial_blocks_enqueue():
     p = create_capture_pipeline(
         None, FakeSignalClient(), {"transcribe": None}, _config(),
         capture_repo=FakeRepo(), gate=gate, extraction_pipeline={"enqueue": xp.enqueue})
-    await p["handle"](_envelope())
+    result = await p["handle"](_envelope())
     assert xp.calls == []
+    assert result["gate_allow_extract"] is False, "the confirm router answers on this"
 
 
 async def test_unknown_farmer_blocks_enqueue():
