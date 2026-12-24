@@ -36,7 +36,9 @@ REQUIRED_FIELDS: dict[str, list[str]] = {
     "activity": ["name", "asset_ref", "event_timestamp"],
     "input": ["recipe_lot", "asset_ref", "event_timestamp"],
     "observation": ["asset_ref", "event_timestamp"],
-    "harvest": ["harvest_batch_id", "source_block_refs", "qty_g", "event_timestamp"],
+    # MUSHY-167: no batch id and no source block. Farmers have no batch ids, and
+    # log and greenhouse harvests have no block; the prompt says so instead.
+    "harvest": ["qty_g", "event_timestamp"],
     # Phase 47 Plan 01: multi-parent groups-shape inoc. Required = event_date + groups[].
     # Per-group presence (parent/species/qty/child_block_names) is enforced by the
     # SeedingSession Zod schema, not by REQUIRED_FIELDS (which is a flat-field map).

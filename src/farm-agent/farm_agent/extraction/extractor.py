@@ -40,6 +40,7 @@ import uuid
 import anthropic
 from pydantic import ValidationError
 
+from farm_agent.extraction.harvest_tidy import tidy_harvest
 from farm_agent.extraction.multimodal import build_content_blocks
 from farm_agent.extraction.prompts import CACHEABLE_SYSTEM_BLOCKS, cacheable_few_shot
 from farm_agent.extraction.schemas.submission import SUBMISSION_JSON_SCHEMA, Submission
@@ -254,6 +255,9 @@ def pack_result(submission: Submission, usage: dict) -> dict:
     """
     dumped = submission.model_dump(mode="json")
     drafts: list[dict] = list(dumped.get("drafts") or [])
+    for d in drafts:
+        d["draft"], d["per_field_confidence"] = tidy_harvest(
+            d.get("draft"), d.get("per_field_confidence"))
     first = drafts[0] if drafts else None
     return {
         "ok": True,
