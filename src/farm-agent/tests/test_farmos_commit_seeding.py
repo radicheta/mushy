@@ -383,3 +383,76 @@ class TestSeedingUploadsPhotos:
         r = await commit_seeding(client, self._draft(), ctx)
         assert r["ok"] is True, "a photo failure must not fail the seeding"
         assert r["attachments_failed"], "but it must be surfaced, not swallowed"
+
+
+# ---------------------------------------------------------------------------
+# The confirmed parent reaches farmOS (MUSHY-175)
+# ---------------------------------------------------------------------------
+
+class TestSeedingLinksItsParent:
+    """2026-12-17: the farmer confirmed 261217_KOS_1 from parent 261101_KOS_4,
+    was told "Saved to farmOS", and the block landed with no parent at all.
+    """
+
+    def _draft(self, parent):
+        return {
+            "id": "d-seed-parent", "log_type": "seeding",
+            "draft_json": {
+                "block_name": "261217_KOS_1", "species": "KOS",
+                "parent_batch_name": parent, "qr_codes": [],
+                "timestamp": 1700000000,
+            },
+        }
+
+    def _created(self, client, name):
+        return next((a for a in client["_created"]["assets"] if a["name"] == name), None)
+
+    async def test_an_existing_parent_is_linked(self):
+        client = make_seeding_mock_client(known_assets_by_name={"261101_KOS_4": "asset-parent"})
+        r = await commit_seeding(client, self._draft("261101_KOS_4"), {})
+        assert r["ok"] is True, r
+        assert [a["name"] for a in client["_created"]["assets"]] == ["261217_KOS_1"]
+        rel = self._created(client, "261217_KOS_1")["payload"]["data"]["relationships"]
+        assert [p["id"] for p in rel["parent"]["data"]] == ["asset-parent"]
+
+    async def test_a_parent_missing_from_farmos_is_created_and_linked(self):
+        """The preview already promises this: "New in farmOS, will be created"."""
+        client = make_seeding_mock_client()
+        r = await commit_seeding(client, self._draft("261101_KOS_4"), {})
+        assert r["ok"] is True, r
+        parent = self._created(client, "261101_KOS_4")
+        assert parent is not None
+        rel = self._created(client, "261217_KOS_1")["payload"]["data"]["relationships"]
+        assert [p["id"] for p in rel["parent"]["data"]] == [parent["id"]]
+        assert parent["id"] in r["asset_ids"], "a parent we created must be reported"
+
+    async def test_a_parent_takes_its_strain_from_its_own_name(self):
+        client = make_seeding_mock_client()
+        await commit_seeding(client, self._draft("261101_SHI_4"), {})
+        rel = self._created(client, "261101_SHI_4")["payload"]["data"]["relationships"]
+        assert rel["fungi_type"]["data"][0]["id"] == "ft-shi"
+
+    @pytest.mark.parametrize("parent", ["<UNKNOWN>", "NEEDS_SEQ", "the old jar"])
+    async def test_a_parent_that_is_not_a_block_name_is_kept_in_the_notes(self, parent):
+        """Never mint an asset called <UNKNOWN>, and never drop it in silence."""
+        client = make_seeding_mock_client()
+        r = await commit_seeding(client, self._draft(parent), {})
+        assert r["ok"] is True, r
+        assert [a["name"] for a in client["_created"]["assets"]] == ["261217_KOS_1"]
+        notes = client["_created"]["logs"][0]["payload"]["data"]["attributes"]["notes"]["value"]
+        assert f"parent (not linked): {parent}" in notes
+
+    async def test_a_failed_parent_lookup_fails_the_commit_instead_of_dropping_the_link(self):
+        client = make_seeding_mock_client()
+        real_get = client["get"]
+
+        async def _get(path):
+            if "261101_KOS_4" in path:
+                return {"ok": False, "status": 503, "body": None}
+            return await real_get(path)
+
+        client["get"] = _get
+        r = await commit_seeding(client, self._draft("261101_KOS_4"), {})
+        assert r["ok"] is False
+        assert r["reason"] == "http_503"
+        assert client["_created"]["assets"] == []

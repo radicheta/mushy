@@ -28,6 +28,7 @@ import time
 
 from farm_agent.farmos import assets, logs
 from farm_agent.farmos.commits.attachments import upload_draft_attachments
+from farm_agent.farmos.ref_check import strain_code_from_ref
 from farm_agent.farmos import qr as qr_mod
 
 log = logging.getLogger(__name__)
@@ -63,6 +64,7 @@ async def commit_seeding(client: dict, draft: dict, ctx: dict | None = None) -> 
 
     block_id = None
     created_assets: list = []
+    unlinked_parent = None
 
     if len(path_b_ids) == 1:
         block_id = path_b_ids[0]
@@ -81,6 +83,36 @@ async def commit_seeding(client: dict, draft: dict, ctx: dict | None = None) -> 
         if not block_name:
             return {"ok": False, "reason": "missing_block_name"}
 
+        # MUSHY-175: link the parent the farmer confirmed, minting it when farmOS
+        # does not have it (the preview says "will be created"). Anything that is
+        # not a block name is kept in the log notes, never minted or dropped.
+        parent_ids: list = []
+        parent_name = dj.get("parent_batch_name")
+        parent_strain = strain_code_from_ref(parent_name)
+        if parent_strain:
+            found = await assets.find_asset_by_name(client, parent_name)
+            if found.get("error"):
+                return {"ok": False, "reason": found["error"]}
+            if found.get("found"):
+                parent_ids = [found["asset_id"]]
+            else:
+                parent_res = await assets.create_fungi_asset(client, {
+                    "name": parent_name,
+                    "fungi_type_name": parent_strain,
+                    "fungi_xing_name": "block",
+                    "draft_id": draft_id,
+                })
+                if not parent_res.get("ok"):
+                    return {
+                        "ok": False,
+                        "reason": parent_res.get("reason") or "parent_create_failed",
+                        "http_status": parent_res.get("http_status"),
+                    }
+                parent_ids = [parent_res["asset_id"]]
+                created_assets.append(parent_res["asset_id"])
+        elif parent_name:
+            unlinked_parent = parent_name
+
         # Phase 51 UPSERT-01: route through upsert_fungi_asset so a re-run against a
         # populated farmOS is idempotent. Only track in created_assets when
         # outcome='created' (patched/noop assets must not be rolled back).
@@ -89,6 +121,7 @@ async def commit_seeding(client: dict, draft: dict, ctx: dict | None = None) -> 
             "fungi_type_name": strain,
             "fungi_xing_name": "block",
             "qr_codes": path_a_qrs,
+            "parent_ids": parent_ids,
             "draft_id": draft_id,
             "create_missing_fungi_type": bool(ctx and ctx.get("create_missing_fungi_type")),
         })
@@ -97,6 +130,7 @@ async def commit_seeding(client: dict, draft: dict, ctx: dict | None = None) -> 
                 "ok": False,
                 "reason": block_res.get("reason") or "block_upsert_failed",
                 "http_status": block_res.get("http_status"),
+                "asset_ids": created_assets,
             }
         block_id = block_res["asset_id"]
         if block_res.get("outcome") == "created":
@@ -110,6 +144,8 @@ async def commit_seeding(client: dict, draft: dict, ctx: dict | None = None) -> 
         note_parts.append(str(dj["notes"]))
     if batch_name:
         note_parts.append("sterilization_batch: " + str(batch_name))
+    if unlinked_parent:
+        note_parts.append("parent (not linked): " + str(unlinked_parent))
     notes = "\n".join(note_parts)
 
     # MUSHY-131: the photo of the bag being inoculated. This handler had no
