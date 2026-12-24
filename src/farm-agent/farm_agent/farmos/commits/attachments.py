@@ -22,6 +22,20 @@ from farm_agent.farmos.files import upload_field_attachments
 _EMPTY: dict = {"file_ids": [], "skipped": [], "failed": []}
 
 
+async def _draft_paths(draft: dict, ctx: dict | None) -> list[str]:
+    """Paths of the photos captured with this draft; [] when the lookup fails."""
+    capture_ids = draft.get("source_capture_ids")
+    capture_ids = capture_ids if isinstance(capture_ids, list) else []
+
+    paths: list[str] = []
+    if ctx and callable(ctx.get("capturePathsFor")) and capture_ids:
+        try:
+            paths = await ctx["capturePathsFor"](capture_ids)
+        except Exception:  # noqa: BLE001
+            paths = []
+    return paths
+
+
 async def upload_draft_attachments(
     client: dict, draft: dict, ctx: dict | None, asset_ids: list, bundle: str = "fungi"
 ) -> dict:
@@ -38,19 +52,23 @@ async def upload_draft_attachments(
     would POST an animal's photo to /api/asset/fungi/<animal-uuid>/image, which
     is a 404 on a uuid that bundle does not own.
     """
-    capture_ids = draft.get("source_capture_ids")
-    capture_ids = capture_ids if isinstance(capture_ids, list) else []
-
-    paths: list[str] = []
-    if ctx and callable(ctx.get("capturePathsFor")) and capture_ids:
-        try:
-            paths = await ctx["capturePathsFor"](capture_ids)
-        except Exception:  # noqa: BLE001
-            paths = []
-
+    paths = await _draft_paths(draft, ctx)
     if not paths or not asset_ids:
         return dict(_EMPTY)
 
     return await upload_field_attachments(
         client, f"/api/asset/{bundle}", asset_ids[0], "image", paths
+    )
+
+
+async def upload_log_attachments(
+    client: dict, draft: dict, ctx: dict | None, log_type: str, log_id: str
+) -> dict:
+    """Upload a draft's captured photos to the log itself (MUSHY-167).
+
+    For harvests, which usually have no asset to hang a photo on. Same envelope
+    and same best-effort rule as upload_draft_attachments.
+    """
+    return await upload_field_attachments(
+        client, f"/api/log/{log_type}", log_id, "image", await _draft_paths(draft, ctx)
     )

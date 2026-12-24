@@ -26,15 +26,19 @@ ASCII-only. No em-dashes. Never-throws at the handler level.
 """
 from __future__ import annotations
 
+import logging
 import re
 import time
 from farm_agent.farmos.farm_time import ymd
 
 from farm_agent.farmos.assets import upsert_fungi_asset
 from farm_agent.farmos.logs import create_log
+from farm_agent.farmos.commits.attachments import upload_log_attachments
 from farm_agent.farmos.commits.targets import _status_from_lookup_error, mint_absent_blocks
 from farm_agent.farmos.qr import resolve_qr
 from farm_agent.farmos.ref_check import strain_code_from_ref
+
+log = logging.getLogger(__name__)
 
 # HBATCH-2026-05-13-DT-001 -> 'DT'. Matches B5 strain codes (2-4 uppercase chars).
 _HBATCH_STRAIN_RE = re.compile(r"-([A-Z]{2,4})-[0-9]+$")
@@ -176,10 +180,22 @@ async def commit_harvest(client: dict, draft: dict, ctx: dict | None = None) -> 
             "http_status": log_res.get("http_status"),
             "asset_ids": list(bag_ids),
         }
+
+    # 5. Photos go on the log: most harvests have no asset. Best-effort.
+    up_res = await upload_log_attachments(client, draft, ctx, "harvest", log_res["log_id"])
+    attachments_failed = up_res["failed"]
+    if attachments_failed:
+        log.warning(
+            "[commit_harvest] %d attachment(s) failed draft=%s: %s",
+            len(attachments_failed), draft_id,
+            ", ".join(f.get("reason", "") for f in attachments_failed),
+        )
     return {
         "ok": True,
         "asset_ids": list(bag_ids),
         "log_ids": [log_res["log_id"]],
-        "file_ids": [],
+        "file_ids": up_res["file_ids"],
+        "attachments_failed": attachments_failed,
+        "attachments_skipped": up_res["skipped"],
         "http_status": log_res.get("http_status"),
     }
