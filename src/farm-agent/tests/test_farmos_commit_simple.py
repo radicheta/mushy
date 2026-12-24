@@ -893,3 +893,44 @@ class TestCommitObservationMintsAbsentBlock:
         assert r["ok"] is False
         assert r["reason"] == "http_network"
         assert client["_created"]["assets"] == []
+
+
+# ---------------------------------------------------------------------------
+# commit_harvest: photo upload (MUSHY-167)
+# ---------------------------------------------------------------------------
+
+class TestCommitHarvestUploadsPhotos:
+    """Most harvests have no block, so the photo goes on the harvest log."""
+
+    def _draft(self):
+        return {
+            "id": "d-harvest-photo", "log_type": "harvest", "source_capture_ids": ["cap-1"],
+            "draft_json": {"qty_g": 67, "event_timestamp": "2026-05-29T23:31:00-03:00"},
+        }
+
+    async def _commit(self, tmp_path, **client_kw):
+        jpg = tmp_path / "a.jpg"
+        jpg.write_bytes(b"\xff\xd8\xff\xe0 jpeg bytes")
+        client = make_mock_client(**client_kw)
+        posted = []
+        inner = client["post_binary"]
+
+        async def spy(url, *a, **kw):
+            posted.append(url)
+            return await inner(url, *a, **kw)
+
+        client["post_binary"] = spy
+        ctx = {"capturePathsFor": AsyncMock(return_value=[str(jpg)])}
+        return await commit_harvest(client, self._draft(), ctx), posted
+
+    async def test_the_photo_lands_on_the_log(self, tmp_path):
+        r, posted = await self._commit(tmp_path)
+        assert r["ok"] is True
+        assert len(r["file_ids"]) == 1
+        assert posted == [f"/api/log/harvest/{r['log_ids'][0]}/image"]
+
+    async def test_a_failed_upload_is_surfaced_and_keeps_the_log(self, tmp_path):
+        r, _ = await self._commit(tmp_path, post_binary_ok=False)
+        assert r["ok"] is True
+        assert r["log_ids"]
+        assert r["attachments_failed"]
