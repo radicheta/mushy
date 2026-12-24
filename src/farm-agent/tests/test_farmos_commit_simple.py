@@ -460,6 +460,53 @@ class TestCommitHarvest:
         assert r["file_ids"] == []
         assert len(r["asset_ids"]) == 3  # 3 bags
 
+    # -- MUSHY-167: what the extractor actually emits (no QR codes, no bags) --
+
+    def _extracted(self, **dj) -> dict:
+        from farm_agent.farmos.commits.normalize import normalize
+        return normalize({"id": "d-harv-2", "log_type": "harvest", "draft_json": {
+            "type": "harvest", "qty_g": 240.0, "event_timestamp": "2026-10-14T15:16:29Z", **dj}})
+
+    async def test_no_block_saves_an_unlinked_log(self):
+        client = make_mock_client()
+        r = await commit_harvest(client, self._extracted(notes="Shiitake, outdoor logs"))
+        assert r["ok"] is True
+        assert client["_created"]["assets"] == []
+        data = client["_created"]["logs"][0]["payload"]["data"]
+        assert data["relationships"]["asset"]["data"] == []
+        assert data["attributes"]["name"] == "harvest 240 g 2026-10-14"
+        assert "Shiitake, outdoor logs" in data["attributes"]["notes"]["value"]
+        assert "Weight: 240 g" in data["attributes"]["notes"]["value"]
+
+    async def test_known_block_is_linked_without_a_bag_asset(self):
+        client = make_mock_client(known_assets_by_name={"251215_CAS_18": "blk"})
+        r = await commit_harvest(client, self._extracted(source_block_refs=["251215_CAS_18"]))
+        assert r["ok"] is True
+        assert client["_created"]["assets"] == []
+        data = client["_created"]["logs"][0]["payload"]["data"]
+        assert [a["id"] for a in data["relationships"]["asset"]["data"]] == ["blk"]
+
+    async def test_absent_block_name_is_created_as_the_prompt_said(self):
+        client = make_mock_client()
+        r = await commit_harvest(client, self._extracted(source_block_refs=["251215_CAS_18"]))
+        assert r["ok"] is True
+        assert [a["name"] for a in client["_created"]["assets"]] == ["251215_CAS_18"]
+        data = client["_created"]["logs"][0]["payload"]["data"]
+        assert [a["id"] for a in data["relationships"]["asset"]["data"]] == ["asset-1"]
+
+    async def test_unreadable_ref_fails_before_any_write(self):
+        client = make_mock_client()
+        r = await commit_harvest(client, self._extracted(
+            source_block_refs=["251215_CAS_18", "219_KOY_2"]))
+        assert (r["ok"], r["reason"]) == (False, "missing_source_block")
+        assert client["_created"] == {"assets": [], "logs": [], "files": []}
+
+    async def test_lookup_outage_is_not_reported_as_a_missing_block(self):
+        client = make_mock_client()
+        client["get"] = AsyncMock(return_value={"ok": False, "status": 503, "body": None})
+        r = await commit_harvest(client, self._extracted(source_block_refs=["251215_CAS_18"]))
+        assert (r["ok"], r["reason"], r["http_status"]) == (False, "http_503", 503)
+
 
 # ---------------------------------------------------------------------------
 # Acceptance: no /api/file/file usage

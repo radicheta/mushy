@@ -12,6 +12,8 @@ Option A hybrid shape (2026-05-14):
     preserved in the log notes for human-readable lineage.
   * Missing source block aborts BEFORE any farmOS write. Bag QR
     collision is terminal.
+  * MUSHY-167: a weight reported on Signal has no labelled bags. It becomes
+    one harvest log, linked to its block if it has one, with no bag asset.
 
 Strain resolution: extract from harvest_batch_name (HBATCH-...-{STRAIN}-...)
 or fall back to draft.strain / draft.species_code. Missing strain = terminal.
@@ -30,7 +32,9 @@ from farm_agent.farmos.farm_time import ymd
 
 from farm_agent.farmos.assets import upsert_fungi_asset
 from farm_agent.farmos.logs import create_log
+from farm_agent.farmos.commits.targets import _status_from_lookup_error, mint_absent_blocks
 from farm_agent.farmos.qr import resolve_qr
+from farm_agent.farmos.ref_check import strain_code_from_ref
 
 # HBATCH-2026-05-13-DT-001 -> 'DT'. Matches B5 strain codes (2-4 uppercase chars).
 _HBATCH_STRAIN_RE = re.compile(r"-([A-Z]{2,4})-[0-9]+$")
@@ -67,16 +71,39 @@ async def commit_harvest(client: dict, draft: dict, ctx: dict | None = None) -> 
     source_qrs = dj.get("source_qr_codes") if isinstance(dj.get("source_qr_codes"), list) else []
     bags = dj.get("bags") if isinstance(dj.get("bags"), list) else []
 
+    # MUSHY-167: only a labelled bag becomes an asset. What a farmer reports on
+    # Signal is a weight, which normalize() turns into one bag with no label.
+    bag_assets = [b for b in bags if b and (b.get("qr_code") or b.get("name"))]
+
     # 1. Resolve source blocks. Pre-check ALL before any write.
     source_ids = []
+    absent = []
     for qr in source_qrs:
         r = await resolve_qr(client, qr)
-        if not r.get("found") or not r.get("asset_id"):
+        if r.get("error"):
+            return {
+                "ok": False,
+                "reason": r["error"],
+                "http_status": _status_from_lookup_error(r["error"]),
+            }
+        if r.get("found") and r.get("asset_id"):
+            source_ids.append(r["asset_id"])
+        elif bag_assets or not strain_code_from_ref(qr):
             return {"ok": False, "reason": "missing_source_block"}
-        source_ids.append(r["asset_id"])
+        else:
+            absent.append(qr)
 
-    if not source_ids:
+    # Bag assets need parents. A plain weight does not: log and greenhouse
+    # harvests have no block, and are saved as a log with no asset.
+    if bag_assets and not source_ids:
         return {"ok": False, "reason": "missing_source_block"}
+
+    # A block name farmOS lacks: the farmer said YES to "New in farmOS, will be
+    # created", so create it (same rule as activity and observation).
+    minted = await mint_absent_blocks(client, absent, draft_id, ctx)
+    if not minted.get("ok"):
+        return minted
+    source_ids.extend(asset_id for asset_id, _bundle in minted["targets"])
 
     # 1b. Pre-check bag QRs are unbound (no collision).
     for bag in bags:
@@ -88,13 +115,13 @@ async def commit_harvest(client: dict, draft: dict, ctx: dict | None = None) -> 
 
     # 2. Strain required for bag fungi_type.
     strain = _resolve_strain(dj)
-    if not strain:
+    if bag_assets and not strain:
         return {"ok": False, "reason": "missing_strain"}
 
     # 3. Create bag assets (parents = source blocks).
     batch_name = dj.get("harvest_batch_name")  # labelling only; not an asset.
     bag_ids = []
-    for bag in bags:
+    for bag in bag_assets:
         bag_name = bag.get("name") or (
             (batch_name or "harvest") + "-bag-" + str(len(bag_ids) + 1)
         )
@@ -126,11 +153,15 @@ async def commit_harvest(client: dict, draft: dict, ctx: dict | None = None) -> 
         note_parts.append(dj["notes"])
     if batch_name:
         note_parts.append("harvest_batch: " + batch_name)
-    if weight_lines:
+    qty_g = dj.get("qty_g")
+    grams = f"{round(qty_g, 1):g} g" if not bag_assets and isinstance(qty_g, (int, float)) else ""
+    if grams:
+        note_parts.append("Weight: " + grams)
+    elif weight_lines:
         note_parts.append("Weights:\n" + weight_lines)
     notes = "\n".join(note_parts)
 
-    name = "harvest " + ymd(timestamp)
+    name = "harvest " + (grams + " " if grams else "") + ymd(timestamp)
     log_res = await create_log(client, "harvest", {
         "name": name,
         "timestamp": timestamp,

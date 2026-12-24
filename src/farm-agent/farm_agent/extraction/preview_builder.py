@@ -62,8 +62,6 @@ TOP_Q_TEMPLATES: dict[str, str] = {
         "What did you observe? A state (pinning, fruiting, contam, ...) or a short note works."
     ),
     # Harvest
-    "harvest.harvest_batch_id.miss": "What is the harvest batch id?",
-    "harvest.source_block_refs.miss": "Which source blocks did this harvest come from?",
     "harvest.qty_g.miss": "How many grams were harvested?",
 }
 
@@ -268,6 +266,13 @@ def build_preview(
         has_notes = draft.get("notes") is not None and draft.get("notes") != ""
         if not has_state and not has_notes:
             lines.append("state_or_notes: [?]")
+
+    if draft.get("type") == "harvest" and not draft.get("source_block_refs"):
+        lines.append("")
+        lines.append(
+            "No source block, so it saves without one. "
+            "EDIT <block name> if it came from a block."
+        )
 
     # MUSHY-86: a proposed asset that does not resolve in farmOS reaches the
     # farmer flagged, so a YES is an informed mint rather than a silent one.

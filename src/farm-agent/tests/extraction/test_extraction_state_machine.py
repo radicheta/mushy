@@ -35,9 +35,9 @@ def test_should_ask_back_missing_required():
 
 @pytest.mark.parametrize("value", [None, [], "", "   "])
 def test_field_presence_rules(value):
-    draft = dict(CLEAN_HARVEST, source_block_refs=value)
+    draft = dict(CLEAN_HARVEST, event_timestamp=value)
     r = should_ask_back(draft, {}, 0.7)
-    assert "source_block_refs" in r.missing_fields
+    assert "event_timestamp" in r.missing_fields
 
 
 def test_low_confidence_required_field_is_flagged_not_missing():
