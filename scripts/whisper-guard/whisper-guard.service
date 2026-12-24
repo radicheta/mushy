@@ -1,0 +1,6 @@
+[Unit]
+Description=Bring whisper back if it was left stopped or lost its GPU (MUSHY-160)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/whisper-guard
