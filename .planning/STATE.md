@@ -45,7 +45,7 @@ been through a real Signal conversation yet, so both tickets are open.
 - MUSHY-160: the 2026-12-11 to 12-20 whisper outage was a manual `docker stop` (VRAM for a game), never undone.
   `whisper-guard` (user timer on elder-plops) now starts or restarts it. Its lost-GPU branch is unseen on a real loss.
 - MUSHY-167: a confirmed harvest saves with or without a block, and no batch id is asked for. Deployed 2026-12-24,
-  not yet seen on a real harvest. About 20 harvest reports since late May never reached farmOS; backfill not started.
+  not yet seen on a real harvest. The 20 harvests it had lost (05-12 to 10-17) are backfilled, farmOS logs 512-531.
 - MUSHY-201: the SHT30 tested on 12-18 was the original. Next is a NEW one; the 3B+'s I2C port is not cleared.
 - MUSHY-200 closed, MUSHY-140 cancelled. MUSHY-35: Santi will rotate the `mossrock-lab` password at AP power-on.
 - Corrections to saved entries land in `signal_draft_event` (`post_save_correction`); nothing alerts on them.
