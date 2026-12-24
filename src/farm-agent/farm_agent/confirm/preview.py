@@ -145,6 +145,44 @@ def build_quote_closed(draft_row: dict | None) -> str:
     return sanitize_farmer_text(f"That entry is already {status_word}.")
 
 
+def build_open_draft_reminder(draft_row: dict | None) -> str:
+    """Answer to a free-form message that did not touch an open draft (MUSHY-191)."""
+    body = (
+        "This entry is still open, nothing is saved yet. "
+        "Reply YES to save it, NO to discard it, or quote it and say what to change."
+    )
+    preview = ((draft_row or {}).get("farmer_facing_preview") or "").strip()
+    return sanitize_farmer_text(f"{body}\n\n{preview}" if preview else body)
+
+
+def build_implicit_edit_preview(preview: str) -> str:
+    """Preview after a quoted reply was read as an edit without the keyword (MUSHY-191)."""
+    return sanitize_farmer_text(f"I read that as a change to this entry.\n\n{preview}")
+
+
+def build_edit_failed(*, still_open: bool) -> str:
+    if still_open:
+        return sanitize_farmer_text(
+            "Couldn't apply that change just now. The entry is still open as it was. "
+            "Send the change again in a minute."
+        )
+    return sanitize_farmer_text(
+        "Couldn't apply that change, the entry was closed or saved in the meantime."
+    )
+
+
+def build_saved_correction_ack(*, kept: bool) -> str:
+    """A correction to an entry already in farmOS, which the agent cannot edit (MUSHY-191)."""
+    tail = (
+        "I kept your note with it so it can be fixed by hand."
+        if kept
+        else "I couldn't store your note either, so please send it again in a minute."
+    )
+    return sanitize_farmer_text(
+        f"That entry is already saved and I can't change it from here. {tail}"
+    )
+
+
 def build_numbered_ask_back(active_drafts: list[dict]) -> str:
     """Disambiguation prompt when >1 active draft exists and no quote pinned one.
 

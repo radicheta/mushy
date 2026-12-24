@@ -52,7 +52,9 @@ from farm_agent.confirm.preview import (
     build_confirm_ack,
     build_discard_ack,
     build_edit_cap_msg,
+    build_edit_failed,
     build_idempotent_ack,
+    build_implicit_edit_preview,
 )
 from farm_agent.confirm.state_machine import (
     ConfirmEvent,
@@ -63,6 +65,7 @@ from farm_agent.confirm.state_machine import (
 from farm_agent.confirm.strain_ask_back import (
     apply_strain_correction,
     build_multi_strain_reask,
+    collect_strain_codes,
     get_curated_set as _get_curated_set,
     parse_strain_ask_back_reply,
     render_strain_ask_back,
@@ -174,7 +177,17 @@ async def _handle_strain_intercept(
             # groups[].species.value and the commit path reads them from there.
             # The correction was acked, the draft confirmed, and the stale
             # per-group code was what reached farmOS.
-            remap = apply_strain_correction(draft_row.get("draft_json"), resolved["code"])
+            # MUSHY-175: the ask-back names the one unknown code; when exactly one
+            # code on the draft is unknown, the reply can only mean that one.
+            unknown = [
+                c for c in collect_strain_codes(draft_row.get("draft_json"))
+                if not resolve_strain(c, curated).get("known")
+            ]
+            remap = apply_strain_correction(
+                draft_row.get("draft_json"),
+                resolved["code"],
+                replace_code=unknown[0] if len(unknown) == 1 else None,
+            )
             if not remap.get("ok"):
                 # More than one distinct strain on the session: the reply names a
                 # code but not which one it replaces. Re-ask rather than guess --
@@ -337,13 +350,20 @@ async def _handle_standard_confirm(
     *,
     extractor=None,
     extraction_db=None,
+    implicit_edit: bool = False,
 ) -> dict | None:
-    """Handle standard YES/NO/EDIT routing through the FSM + SQL guards."""
+    """Handle standard YES/NO/EDIT routing through the FSM + SQL guards.
+
+    implicit_edit: text with no control verb is a correction, not a fall-through.
+    """
     draft_id = draft_row["id"]
     to = _route_target(draft_row)
     max_edit_turns = getattr(config, "max_edit_turns", 3)
 
     verb = _parse_yes_no_edit(text)
+    unprompted_edit = verb is None and implicit_edit
+    if unprompted_edit:
+        verb = "edit"
     if verb is None:
         # Not a recognized confirm token; fall through
         return None
@@ -473,9 +493,10 @@ async def _handle_standard_confirm(
             )
             edit_res = await handler["handle_edit"](draft_row, _extract_edit_text(text))
             if edit_res.get("ok") and edit_res.get("side_effect") == "send_preview_resend":
+                new_preview = edit_res.get("new_preview") or ""
                 await _ack_send(
                     signal_client,
-                    edit_res.get("new_preview") or "",
+                    build_implicit_edit_preview(new_preview) if unprompted_edit else new_preview,
                     to=to,
                     related_draft_id=draft_id,
                     intent="edit_preview_resend",
@@ -493,6 +514,17 @@ async def _handle_standard_confirm(
                 )
                 log.info("[dispatch] edit_cap_exceeded (post-handler) draft_id=%s", draft_id)
                 return {"action": "edit_cap_exceeded"}
+            # MUSHY-191: both arms below used to return without telling the farmer.
+            still_open = not edit_res.get("ok") and edit_res.get("reason") not in (
+                "wrong_state", "state_changed",
+            )
+            await _ack_send(
+                signal_client,
+                build_edit_failed(still_open=still_open),
+                to=to,
+                related_draft_id=draft_id,
+                intent="edit_failed_ack",
+            )
             if edit_res.get("ok"):
                 # side_effect == "noop" -- draft no longer active (concurrent confirm/expire)
                 return {"action": "edit_noop", "reason": edit_res.get("reason")}
@@ -536,6 +568,7 @@ async def route_confirm_reply(
     extractor=None,
     extraction_db=None,
     outbound_dispatcher=None,
+    implicit_edit: bool = False,
 ) -> dict | None:
     """Route an inbound farmer reply for a draft.
 
@@ -569,6 +602,10 @@ async def route_confirm_reply(
         Required for the D-3 starting-SEQ intercept below to actually notify
         the farmer; no module-level default exists (there is no bare "real"
         outbound dispatcher -- it is built from a live signal_client).
+
+    implicit_edit:
+        True when the reply quotes this draft: text without YES/NO/EDIT is then
+        a correction to it (MUSHY-191).
 
     Returns a dict with at least an 'action' key, or None if no routing matched.
     The FALL_THROUGH_SENTINEL is returned for strain-intercept unknown replies --
@@ -612,4 +649,5 @@ async def route_confirm_reply(
     return await _handle_standard_confirm(
         pool, signal_client, config, draft_row, text, repo,
         extractor=extractor, extraction_db=extraction_db,
+        implicit_edit=implicit_edit,
     )

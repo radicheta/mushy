@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from farm_agent.confirm.reply_router import create_confirm_reply_router
+from farm_agent.confirm.reply_router import compose_confirm_and_capture, create_confirm_reply_router
 
 pytestmark = pytest.mark.asyncio
 
@@ -41,6 +41,9 @@ class FakeRepo:
         self.confirm_rowcount = 1
         self.discard_rowcount = 1
         self.needs_review_discard_rowcount = 1
+        self.edit_rowcount = 1
+        self.events: list[tuple] = []
+        self.event_fails = False
 
     async def find_draft_by_quoted_msg_ts(self, pool, quote_msg_ts):
         self.calls.append(("find_draft_by_quoted_msg_ts", quote_msg_ts))
@@ -66,13 +69,20 @@ class FakeRepo:
         self.calls.append(("discard_needs_review_draft", draft_id))
         return {"ok": True, "rowcount": self.needs_review_discard_rowcount}
 
+    async def bump_edit_turn(self, pool, draft_id):
+        self.calls.append(("bump_edit_turn", draft_id))
+        return {"ok": True, "edit_turn_count": 1}
+
     async def append_event_via_pool(self, pool, draft_id, event, payload):
         self.calls.append(("append_event_via_pool", draft_id, event))
+        self.events.append((draft_id, event, payload))
+        if self.event_fails:
+            return {"ok": False, "reason": "db down"}
         return {"ok": True, "seq": 1}
 
     async def update_draft_after_edit(self, pool, draft_id, fields):
         self.calls.append(("update_draft_after_edit", draft_id))
-        return {"ok": True, "rowcount": 1}
+        return {"ok": True, "rowcount": self.edit_rowcount}
 
     def called(self, fn: str) -> bool:
         return any(c[0] == fn for c in self.calls)
@@ -98,12 +108,14 @@ class FakeCaptureDouble:
     def __init__(self) -> None:
         self.record_calls: list[dict] = []
         self.handle_calls: list[dict] = []
+        self.gate_allow_extract = True
 
     async def _record_reply_capture(self, envelope, ctx=None) -> None:
         self.record_calls.append(envelope)
 
-    async def _handle(self, envelope) -> None:
+    async def _handle(self, envelope) -> dict:
         self.handle_calls.append(envelope)
+        return {"gate_allow_extract": self.gate_allow_extract}
 
     def as_pipeline(self) -> dict:
         return {"handle": self._handle, "record_reply_capture": self._record_reply_capture}
@@ -138,7 +150,7 @@ def _draft(
     }
 
 
-def _make_router(repo: FakeRepo, signal_client: FakeSignalClient, capture: FakeCaptureDouble):
+def _make_router(repo: FakeRepo, signal_client: FakeSignalClient, capture: FakeCaptureDouble, extractor=None):
     config = SimpleNamespace(max_edit_turns=3)
     router = create_confirm_reply_router(
         pool=object(),
@@ -146,14 +158,15 @@ def _make_router(repo: FakeRepo, signal_client: FakeSignalClient, capture: FakeC
         config=config,
         capture_pipeline=capture.as_pipeline(),
         confirm_repo=repo,
+        extractor=extractor,
     )
+    handle = compose_confirm_and_capture(router, capture._handle)
 
     async def _dispatch(env: dict) -> bool:
-        """Mirrors boot.py's `_handle_with_confirm` composition exactly."""
-        if await router["try_route"](env):
-            return True
-        await capture._handle(env)
-        return False
+        """Runs boot.py's real composition; True means capture never saw it."""
+        before = len(capture.handle_calls)
+        await handle(env)
+        return len(capture.handle_calls) == before
 
     return router, _dispatch
 
@@ -634,3 +647,155 @@ async def test_a_failed_discard_never_claims_the_draft_was_closed():
     assert len(signal.sends) == 1, "the farmer must still get an answer"
     body = signal.sends[0]["body"].lower()
     assert "closed" not in body, "claiming closure that did not happen is MUSHY-84's false ack"
+
+
+# ---------------------------------------------------------------------------
+# MUSHY-191: a free-form reply always gets an answer
+# ---------------------------------------------------------------------------
+
+SENDER = "+59891840001"
+
+
+def _extractor(result=None):
+    calls: list[str] = []
+
+    async def extract(captures, in_flight_draft=None, farmer_correction=None, **kwargs):
+        calls.append(farmer_correction)
+        return result or {
+            "ok": True,
+            "draft": {"type": "seeding", "block_name": "260606_SHI_21", "species": "SHI"},
+            "per_field_confidence": {},
+        }
+
+    return {"extract": extract}, calls
+
+
+def _setup(extractor=None):
+    repo, signal, capture = FakeRepo(), FakeSignalClient(), FakeCaptureDouble()
+    _r, dispatch = _make_router(repo, signal, capture, extractor)
+    return repo, signal, capture, dispatch
+
+
+async def test_a_quoted_correction_in_plain_words_is_applied_without_the_edit_keyword():
+    ex, corrections = _extractor()
+    repo, signal, capture, dispatch = _setup(ex)
+    repo.quoted_draft = _draft()
+
+    consumed = await dispatch(_envelope(SENDER, "The label says 06-06, not 12-06", quote={"id": 9}))
+
+    assert consumed is True
+    assert corrections == ["The label says 06-06, not 12-06"]
+    assert [s["intent"] for s in signal.sends] == ["edit_preview_resend"]
+    assert "260606_SHI_21" in signal.sends[0]["body"]
+    assert signal.sends[0]["body"].startswith("I read that as a change to this entry.")
+    assert not repo.called("confirm_draft")
+    assert len(capture.record_calls) == 1
+
+
+async def test_a_quoted_photo_with_a_caption_still_reaches_capture():
+    """The edit path never downloads attachments, so consuming it would lose the photo."""
+    ex, corrections = _extractor()
+    repo, _signal, capture, dispatch = _setup(ex)
+    repo.quoted_draft = _draft()
+    env = _envelope(SENDER, "here is the label", quote={"id": 9})
+    env["envelope"]["dataMessage"]["attachments"] = [{"id": "a", "contentType": "image/jpeg"}]
+
+    assert await dispatch(env) is False
+    assert corrections == []
+    assert capture.handle_calls == [env]
+
+
+async def test_a_quoted_reply_to_a_strain_question_it_cannot_parse_is_answered():
+    repo, signal, capture, dispatch = _setup()
+    repo.quoted_draft = _draft(needs_review_reason="strain_unknown_pending_confirm")
+
+    consumed = await dispatch(_envelope(SENDER, "look at the photo again please", quote={"id": 9}))
+
+    assert consumed is True
+    assert [s["intent"] for s in signal.sends] == ["open_draft_reminder"]
+    assert len(capture.record_calls) == 1
+
+
+async def test_a_dm_the_gate_drops_is_answered_while_a_draft_is_open():
+    repo, signal, capture, dispatch = _setup()
+    repo.active_drafts = [_draft()]
+    capture.gate_allow_extract = False
+
+    await dispatch(_envelope(SENDER, "Triple check, I think it is already on farmos"))
+
+    assert [s["intent"] for s in signal.sends] == ["open_draft_reminder"]
+    assert signal.sends[0]["to"] == SENDER
+    assert signal.sends[0]["related_draft_id"] == "draft-001"
+    assert "still open" in signal.sends[0]["body"]
+    assert "5 bags SHI inoculation" in signal.sends[0]["body"]
+
+
+async def test_a_new_log_entry_sent_while_a_draft_is_open_gets_no_reminder():
+    repo, signal, _capture, dispatch = _setup()
+    repo.active_drafts = [_draft()]
+    await dispatch(_envelope(SENDER, "harvested 300g shiitake"))
+    assert signal.sends == []
+
+
+async def test_chitchat_with_nothing_open_stays_unanswered():
+    _repo, signal, capture, dispatch = _setup()
+    capture.gate_allow_extract = False
+    await dispatch(_envelope(SENDER, "nice weather"))
+    assert signal.sends == []
+
+
+async def test_group_chatter_is_not_interrupted_by_an_open_draft():
+    """People talk to each other in the group; only a quote is aimed at the bot."""
+    repo, signal, capture, dispatch = _setup()
+    repo.active_drafts = [_draft()]
+    capture.gate_allow_extract = False
+    env = _envelope(SENDER, "let's eat them tonight")
+    env["envelope"]["dataMessage"]["groupInfo"] = {"groupId": "G1"}
+    await dispatch(env)
+    assert signal.sends == []
+
+
+@pytest.mark.parametrize("status", ["confirmed", "committed"])
+async def test_a_correction_to_a_saved_entry_is_kept_and_answered_honestly(status):
+    """2026-12-20: "Actually you read wrong the source label", 16 s after YES."""
+    repo, signal, capture, dispatch = _setup()
+    repo.quoted_draft = _draft(status=status)
+    text = "Actually you read wrong the source label"
+
+    assert await dispatch(_envelope(SENDER, text, quote={"id": 9})) is True
+
+    assert repo.events == [("draft-001", "post_save_correction", {"text": text})]
+    assert len(signal.sends) == 1
+    assert "can't change" in signal.sends[0]["body"]
+    assert "kept your note" in signal.sends[0]["body"]
+    assert len(capture.record_calls) == 1
+
+
+async def test_a_correction_that_could_not_be_kept_is_not_claimed_as_kept():
+    repo, signal, _capture, dispatch = _setup()
+    repo.event_fails = True
+    repo.quoted_draft = _draft(status="committed")
+    await dispatch(_envelope(SENDER, "wrong label", quote={"id": 9}))
+    assert len(signal.sends) == 1
+    assert "kept your note" not in signal.sends[0]["body"]
+
+
+@pytest.mark.parametrize("quote", [None, {"id": 9}])
+async def test_a_failed_edit_is_answered(quote):
+    ex, _ = _extractor({"ok": False, "reason": "timeout"})
+    repo, signal, _capture, dispatch = _setup(ex)
+    repo.active_drafts = [_draft()]
+    repo.quoted_draft = _draft() if quote else None
+    await dispatch(_envelope(SENDER, "EDIT it is 06-06", quote=quote))
+    assert [s["intent"] for s in signal.sends] == ["edit_failed_ack"]
+    assert "still open" in signal.sends[0]["body"]
+
+
+async def test_an_edit_that_lost_the_race_does_not_claim_the_draft_is_open():
+    ex, _ = _extractor()
+    repo, signal, _capture, dispatch = _setup(ex)
+    repo.edit_rowcount = 0
+    repo.active_drafts = [_draft()]
+    await dispatch(_envelope(SENDER, "EDIT it is 06-06"))
+    assert [s["intent"] for s in signal.sends] == ["edit_failed_ack"]
+    assert "still open" not in signal.sends[0]["body"]

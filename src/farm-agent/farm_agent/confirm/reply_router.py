@@ -53,12 +53,14 @@ import re
 
 import farm_agent.confirm.confirm_repo as _real_repo
 from farm_agent.confirm.dispatch import FALL_THROUGH_SENTINEL, route_confirm_reply
-from farm_agent.confirm.dispatch import _parse_yes_no_edit
+from farm_agent.confirm.dispatch import _parse_yes_no_edit, _route_target
 from farm_agent.confirm.preview import (
     build_needs_review_closed,
     build_nothing_open,
     build_numbered_ask_back,
+    build_open_draft_reminder,
     build_quote_closed,
+    build_saved_correction_ack,
 )
 from farm_agent.signal_io import router as _router
 from farm_agent.tenancy.tenant import mask_number
@@ -66,6 +68,7 @@ from farm_agent.tenancy.tenant import mask_number
 log = logging.getLogger(__name__)
 
 _TERMINAL_STATUSES = {"committed", "discarded", "expired", "needs_review", "confirmed"}
+_SAVED_STATUSES = {"committed", "confirmed"}
 _ROUTABLE_STATUSES = {"awaiting_farmer", "commit_failed"}
 
 
@@ -144,6 +147,42 @@ def create_confirm_reply_router(
         except Exception as e:  # noqa: BLE001
             _log.warning("[confirm] quote_closed send failed: %s", e)
 
+    async def _answer_saved_correction(draft_row: dict, text: str) -> None:
+        """Keep a correction to a saved entry and say so (MUSHY-191).
+
+        The agent cannot edit farmOS, so the note goes on the draft's event trail
+        for a person to act on. Never claims it was kept when the write failed.
+        """
+        try:
+            res = await repo.append_event_via_pool(
+                pool, draft_row["id"], "post_save_correction", {"text": text}
+            )
+            kept = bool(res and res.get("ok"))
+        except Exception as e:  # noqa: BLE001
+            _log.warning("[confirm] post-save correction not stored: %s", e)
+            kept = False
+        _log.warning("[confirm] farmer corrected a saved entry draft_id=%s kept=%s", draft_row["id"], kept)
+        try:
+            await signal_client.send(
+                build_saved_correction_ack(kept=kept),
+                to=draft_row.get("sender_e164"),
+                related_draft_id=draft_row["id"],
+                intent="quote_closed",
+            )
+        except Exception as e:  # noqa: BLE001
+            _log.warning("[confirm] saved-correction reply failed: %s", e)
+
+    async def _send_open_draft_reminder(draft_row: dict, target) -> None:
+        try:
+            await signal_client.send(
+                build_open_draft_reminder(draft_row),
+                to=target,
+                related_draft_id=draft_row.get("id"),
+                intent="open_draft_reminder",
+            )
+        except Exception as e:  # noqa: BLE001
+            _log.warning("[confirm] open-draft reminder failed: %s", e)
+
     async def _send_ask_back(active_drafts: list[dict], sender: str | None) -> None:
         if not sender:
             _log.warning("[confirm] send_ask_back: no_target")
@@ -192,7 +231,10 @@ def create_confirm_reply_router(
                     draft_row = qr
                     quote_resolved = True
                 elif qr.get("status") in _TERMINAL_STATUSES:
-                    await _send_quote_closed(qr)
+                    if qr["status"] in _SAVED_STATUSES and len(text.split()) > 1:
+                        await _answer_saved_correction(qr, text)
+                    else:
+                        await _send_quote_closed(qr)
                     await _record_reply(envelope)
                     return True
                 # Other transitional statuses fall through to the active-draft path.
@@ -284,17 +326,60 @@ def create_confirm_reply_router(
             return False
 
         # 5. Delegate to route_confirm_reply for the strain intercept + YES/NO/EDIT.
+        # MUSHY-191: quoting the draft says what the text is about, so words with
+        # no YES/NO/EDIT are a correction. Not when media is attached: the edit
+        # path never downloads it, so that message belongs to capture.
+        about_draft = quote_resolved and not dm.get("attachments")
         result = await route_confirm_reply(
             pool, signal_client, config, draft_row, text,
             repo=repo, extractor=extractor, extraction_db=extraction_db,
             outbound_dispatcher=outbound_dispatcher,
+            implicit_edit=about_draft,
         )
 
         # 6. NOOP / strain-unknown falls through -- do NOT record, let capture handle it.
         if result is None or result == FALL_THROUGH_SENTINEL:
+            if about_draft:
+                # A strain question answered with something else (MUSHY-191).
+                await _send_open_draft_reminder(draft_row, _route_target(draft_row))
+                await _record_reply(envelope)
+                return True
             return False
 
         await _record_reply(envelope)
         return True
 
-    return {"try_route": try_route}
+    async def answer_dropped(envelope: dict) -> None:
+        """Answer a DM the event gate dropped while a draft is open (MUSHY-191).
+
+        DMs only: in the group people talk to each other, and only a quote
+        (handled in try_route) is aimed at the bot.
+        """
+        classified = _router.classify_envelope(envelope or {})
+        dm = classified.get("dm") or {}
+        source = classified.get("source")
+        if not dm.get("message") or (dm.get("groupInfo") or {}).get("groupId"):
+            return
+        try:
+            active = await repo.find_active_drafts_for_sender(pool, source) or []
+        except Exception as e:  # noqa: BLE001
+            _log.warning("[confirm] active-drafts lookup failed sender=%s: %s", mask_number(source or ""), e)
+            return
+        if active:
+            await _send_open_draft_reminder(active[0], source)
+
+    return {"try_route": try_route, "answer_dropped": answer_dropped}
+
+
+def compose_confirm_and_capture(router: dict, capture_handle):
+    """The daemon's inbound handle: confirm first, then capture."""
+
+    async def handle(envelope: dict, ctx=None):
+        if await router["try_route"](envelope):
+            return None
+        result = await capture_handle(envelope)
+        if result and result.get("gate_allow_extract") is False:
+            await router["answer_dropped"](envelope)
+        return result
+
+    return handle

@@ -43,7 +43,10 @@ from farm_agent.capture.transcribe_client import create_transcribe_client
 from farm_agent.capture.pipeline import create_capture_pipeline
 from farm_agent.capture.retention import retention_loop
 from farm_agent.confirm.watchdog import confirm_watchdog_loop
-from farm_agent.confirm.reply_router import create_confirm_reply_router
+from farm_agent.confirm.reply_router import (
+    compose_confirm_and_capture,
+    create_confirm_reply_router,
+)
 from farm_agent.farmos.client import create_farmos_client
 from farm_agent.farmos.commit_watchdog import commit_watchdog_loop
 from farm_agent.gate import create_event_gate
@@ -175,10 +178,7 @@ async def main() -> None:
         log=log,
     )
 
-    async def _handle_with_confirm(env, ctx=None):
-        if await confirm_router["try_route"](env):
-            return None
-        return await pipeline["handle"](env)
+    _handle_with_confirm = compose_confirm_and_capture(confirm_router, pipeline["handle"])
 
     # Phase 63 / D-05: chamber reuses the ONE SignalClient and the ONE ReceiveLoop.
     # A second poller on the same Signal number would silently eat inbound messages.
