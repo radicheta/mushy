@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: none
 milestone_name: no numbered milestone; work runs ticket by ticket in Plane (MUSHY-*)
 status: ticket-driven
-last_updated: "2026-11-27T12:30:00.000Z"
-last_activity: 2026-11-27 -- triage: nightly fc-core restarts traced to needrestart and stopped (MUSHY-183); 2026-11-26 -- follow-up triage: states cleaned (43, 85, 168 to Backlog), live compose edits committed; 2026-11-25 full triage of all 87 open tickets
+last_updated: "2026-12-24T14:20:00.000Z"
+last_activity: 2026-12-24 -- triage; MUSHY-175 parents and MUSHY-191 replies deployed; 2026-11-27 -- triage: nightly fc-core restarts traced to needrestart and stopped (MUSHY-183); 2026-11-26 -- follow-up triage: states cleaned (43, 85, 168 to Backlog), live compose edits committed; 2026-11-25 full triage of all 87 open tickets
 # 999.33 (digital twin / steady hold) was the "current milestone" here from
 # 2026-07-27 until this update. Its last commit is 2026-09-03 (MUSHY-154);
 # fruiting has run on a plain 95% band since 2026-11-11 (MUSHY-185).
@@ -33,7 +33,20 @@ prior_milestone_progress:
 > the phase-level paper trail is fine still applies to everything below the
 > current-state section.
 
-## Current State (2026-11-27)
+## Current State (2026-12-24)
+
+**2026-12-24.** MUSHY-175 (single-block seedings keep their parent, sessions commit whole) and
+MUSHY-191 (free-form replies get an answer) merged as `f83e2b72` and live in `alerter-py`. Neither has
+been through a real Signal conversation yet, so both tickets are open.
+
+- **fc1 is down** (MUSHY-201, urgent): no T/RH/CO2 since 2026-12-07, both sensors believed dead, humidifier
+  on a manual timer. Next: a working SHT30. Its offline alarms are muted; the farm-watchdog half of
+  the mute still needs Santi's sudo to install.
+- MUSHY-160 (high): whisper was unreachable about 2026-12-11 to 12-20, cause not investigated.
+- Waiting on Santi: close MUSHY-200? cancel MUSHY-140? MUSHY-35 needs a GitHub Support purge of `refs/pull/*`.
+- Corrections to saved entries land in `signal_draft_event` (`post_save_correction`); nothing alerts on them.
+
+## State on 2026-11-27
 
 **2026-11-27 triage.** Plane unchanged except MUSHY-120 closed (side branches). The nightly
 "Controller restarted" pages (about 04:00 UYT, 11-25 to 11-27) were unattended-upgrades + needrestart
